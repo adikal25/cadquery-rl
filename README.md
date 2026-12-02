@@ -20,4 +20,6 @@ The headline comparison will report each branch’s pass@1 change from SFT, the 
 
 The published 7B CAD-Coder checkpoint can be added as an external baseline if evaluated on the same prompts and verifier. [Released checkpoint](https://huggingface.co/gudo7208/CAD-Coder)
 
-[Architecture](docs/architecture.html) · [Experiment plan](.agents/tasks/todo.md)
+[Architecture HTML](docs/architecture.html) · [Experiment plan](.agents/tasks/todo.md)
+
+For the styled architecture diagram, open `docs/architecture.html` in a browser from your local checkout or download the file from GitHub and open it.
