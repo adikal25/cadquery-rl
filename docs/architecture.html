@@ -279,6 +279,7 @@
 <section>
   <h2>5 · Shared pilot &amp; metric contract</h2>
   <p class="sub">Both branches are calibrated on the same pilot slice and judged under one verifier budget and evaluation protocol.</p>
+  <p class="sub">The README shows the planned results table for the ~4B base model, SFT checkpoint, DPO and GRPO branches, and zero-shot GPT-6.2 Sol.</p>
   <div class="cycle">
     <div class="card"><b>Shared 8-sample pilot</b>Measures DPO pair yield, GRPO reward variance, valid IoU spread, and reward&ndash;IoU agreement on a slice of post-SFT prompts; calibrates <code>&beta; = clip(ln 2 / median(d), 3, 15)</code>.</div>
     <div class="card"><b>Matched verifier budget</b>Counts every scored attempt for both DPO and GRPO (parse fails, invalid solids, ties); calibration calls logged separately.</div>
