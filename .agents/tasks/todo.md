@@ -41,8 +41,11 @@ Source of truth for scope and progress. Background research: `reports/RL for sma
 ## Phase 2 — Data (Mac)
 - [x] Audit the schema at CAD-Coder revision `cd71610`. All 8,177 rows have one prompt, one synthesized CadQuery answer, and a unique `model_path`. The JSON supplies neither meshes nor preference or reward labels.
 - [ ] Pin the dataset revision and validate the two message roles and `model_path` in a Pydantic `CadSample`.
-- [ ] Resolve `model_path` to original Text2CAD geometry and verify the mapping, coordinate frame, and units on a sample. Log missing references and prompt/reference disagreements. Use verified original geometry for the primary reward and evaluation.
-- [ ] Run the supplied CadQuery answers through the verifier and compare them with verified original shapes before SFT. Cache reference meshes and point clouds with provenance. Track code-derived references as proxies and exclude them from the primary benchmark.
+- [x] Check raw original geometry as a reference (2026-12-02). All 8,177 `model_path` IDs resolve to DeepCAD `cad_json` files, but raw files are in real-world units at arbitrary positions. Prompts are normalized (longest side usually 0.75) and repositioned with a per-part scale (median 1.5×, p5–p95 0.17×–15×). Only 1,665 originals are centred at the origin. Example `00357061`: original r=0.0031, h=0.1143, centred; prompt r=0.0204, h=0.75, centre (0.0204, 0.0204); IoU against the raw file would be 0. Decision: do not use raw original geometry as the reference.
+- [ ] Build references from the supplied CadQuery answers (they share the prompt's frame). Execute all 8,177 under `cadquery==2.3.1` and `numpy<2`. Drop rows that fail to execute or fail strict validity.
+- [ ] Drop rows where the executed answer's bounding box disagrees with the length/width/height stated in the prompt. Log every dropped row and its reason.
+- [ ] Optional cross-check: scale and translate each original DeepCAD shape to the answer's bounding box, compare shapes, and flag rows that still differ.
+- [ ] Cache surviving reference meshes and point clouds with provenance (dataset revision, row ID, CadQuery version, code hash).
 - [ ] Dedup: exact `model_path`, normalized code hash, then geometric clustering (CD < 3e-4); a whole cluster goes into one split
 - [ ] Disjoint split, stratified by code length and number of extrudes: SFT ~4.8k / post-SFT ~2k / dev ~450 / test ~900
 - [ ] Lock test: write a hash manifest; eval code refuses to run on test without `--final`

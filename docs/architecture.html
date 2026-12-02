@@ -82,7 +82,7 @@
     <div class="row">
       <div class="card k"><b>P0 Setup</b>Repo, <code>uv</code>, pinned verifier env (trainer deps after backend pin), Pydantic configs</div>
       <div class="card k"><b>P1 Verifier</b>Sandboxed execution, strict validity, <code>manifold3d</code> IoU + unsquared/squared CD, adversarial tests</div>
-      <div class="card k"><b>P2 Data</b><code>cd71610</code> schema audit done; resolve original Text2CAD geometry + provenance, verify refs, dedup, disjoint split, lock test</div>
+      <div class="card k"><b>P2 Data</b><code>cd71610</code> schema audit done; build refs by running the supplied answers, drop invalid or size-mismatched rows, cache with provenance, dedup, disjoint split, lock test</div>
       <div class="card k"><b>P3 Env + eval</b><code>CadQueryEnv</code>, metrics &amp; CIs, GPT-6.2 Sol 0-shot &amp; 3-shot on dev</div>
     </div>
   </div>
@@ -180,7 +180,7 @@
       <!-- Center column: shared reference cache, verifier, reward, logging -->
       <rect x="274" y="100" width="252" height="50" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3"/>
       <text x="286" y="120" font-weight="600">Reference cache (trainer side)</text>
-      <text x="286" y="137" font-size="10.5" fill="var(--muted-foreground)">verified Text2CAD meshes + points</text>
+      <text x="286" y="137" font-size="10.5" fill="var(--muted-foreground)">meshes + points from supplied answers</text>
 
       <rect x="274" y="172" width="252" height="80" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.6"/>
       <text x="286" y="192" font-weight="600">Sandboxed verifier pool</text>
@@ -255,7 +255,7 @@
         <li>Send it to a <b>forkserver</b> with CadQuery already imported and OCCT set to one thread</li>
         <li style="list-style:none;margin-left:-18px;color:var(--muted-foreground)">… child runs (right) …</li>
         <li value="7">Receive mesh bytes or a failure reason over a pipe</li>
-        <li>Load verified original Text2CAD reference mesh and points from the cache (with provenance)</li>
+        <li>Load the reference mesh and points from the cache (built from the row's supplied answer, with provenance)</li>
         <li>Compute <code>manifold3d</code> volumetric <b>IoU</b> (no scale or rotation alignment), unsquared <code>d = CD / diag_gt</code>, and CAD-Coder squared unit-box CD (<code>&times;10&sup3;</code>) for reporting</li>
         <li>Compute the reward and log the failure type</li>
       </ol>
@@ -275,11 +275,11 @@
 <!-- 4. Data -->
 <section>
   <h2>4 · Data pipeline and splits</h2>
-  <p class="sub">Near-identical parts stay in one split, so the test set can't leak into training. Primary rewards and evaluation use verified original Text2CAD geometry.</p>
+  <p class="sub">Near-identical parts stay in one split, so the test set can't leak into training. References come from running each row's supplied CadQuery answer, which shares the prompt's coordinates; rows that fail, are invalid, or disagree with the prompt's stated size are dropped.</p>
   <div class="chips">
     <span class="chip">train_high.json @ cd71610 &middot; 8,177</span><span class="arr">&rarr;</span>
-    <span class="chip">resolve Text2CAD refs</span><span class="arr">&rarr;</span>
-    <span class="chip">verify &amp; cache refs</span><span class="arr">&rarr;</span>
+    <span class="chip">run supplied answers</span><span class="arr">&rarr;</span>
+    <span class="chip">validate, size-check &amp; cache refs</span><span class="arr">&rarr;</span>
     <span class="chip">dedup (id, hash, CD &lt; 3e-4)</span><span class="arr">&rarr;</span>
     <span class="chip">stratified split</span>
   </div>
@@ -320,7 +320,7 @@
     <tr><td><code>cadrl/config.py</code></td><td>Pydantic YAML configs: <code>DataConfig</code>, <code>RewardConfig</code>, <code>SFTConfig</code>, <code>DPOConfig</code>, <code>GRPOConfig</code>, <code>EvalConfig</code></td><td>P0</td></tr>
     <tr><td><code>cadrl/verifier/</code></td><td>Sandboxed <code>forkserver</code>, strict validity checks, tessellation, <code>manifold3d</code> IoU, unsquared &amp; squared CD</td><td>P1</td></tr>
     <tr><td><code>cadrl/reward.py</code></td><td>Verifier result &rarr; scalar reward (<code>invalid &rarr; 0</code>, lenient hybrid <code>0.10 + 0.70&middot;IoU + 0.20&middot;e^(&minus;&beta;&middot;d)</code>)</td><td>P1</td></tr>
-    <tr><td><code>cadrl/data/</code></td><td>Pin <code>cd71610</code>, resolve Text2CAD refs, verify &amp; cache with provenance, dedup, stratified splits, test lock</td><td>P2</td></tr>
+    <tr><td><code>cadrl/data/</code></td><td>Pin <code>cd71610</code>, run supplied answers as refs, validate, size-check &amp; cache with provenance, dedup, stratified splits, test lock</td><td>P2</td></tr>
     <tr><td><code>cadrl/env.py</code></td><td><code>CadQueryEnv</code>: <code>reset()</code> / <code>step(program)</code> returning reward + verifier info</td><td>P3</td></tr>
     <tr><td><code>cadrl/eval/</code></td><td>Generation, <code>pass@1</code>/<code>pass@8</code>, secondary metrics, 10k bootstrap CIs, GPT-6.2 Sol API client</td><td>P3, P7</td></tr>
     <tr><td><code>cadrl/train/sft.py</code></td><td>Shared SFT on assistant completion tokens (&le; 2 epochs, half-epoch checkpoints)</td><td>P4</td></tr>
@@ -334,7 +334,6 @@
   <b>Still to decide</b>
   <ul>
     <li><b>4B model &amp; training backend:</b> pin exact ~4B model/revision, adapter &amp; decoding settings, and backend (Tinker candidate vs single GPU backend supporting both DPO and GRPO from one SFT checkpoint).</li>
-    <li><b>Original Text2CAD geometry mapping:</b> resolve <code>model_path</code> and verify coordinate frame, units, and prompt/code discrepancies before locking references.</li>
   </ul>
 </div>
 
