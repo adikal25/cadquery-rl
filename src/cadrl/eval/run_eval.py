@@ -74,6 +74,7 @@ def summarize(rows: list[dict], scores: list[list[Score]]) -> dict:
 
 def generate(model, tok, prompts: list[str], k: int, temp: float, max_tokens: int, batch: int) -> list[list[dict]]:
     """k completions per prompt: greedy when k == 1 and temp == 0, else sampled at temp."""
+    import mlx.core as mx
     from mlx_lm.generate import batch_generate
     from mlx_lm.sample_utils import make_sampler
 
@@ -81,20 +82,25 @@ def generate(model, tok, prompts: list[str], k: int, temp: float, max_tokens: in
 
     toks = [prompt_tokens(tok, p) for p in prompts]
     flat = [t for t in toks for _ in range(k)]
-    res = batch_generate(
-        model,
-        tok,
-        flat,
-        max_tokens=max_tokens,
-        sampler=make_sampler(temp=temp),
-        completion_batch_size=batch,
-        return_token_ids=True,
-        return_logprobs=True,
-    )
+    sampler = make_sampler(temp=temp)
     outs = []
-    for i, text in enumerate(res.texts):
-        ids, lps = res.token_ids[i], res.logprobs[i]
-        outs.append({"text": text, "n_tokens": len(ids), "mean_logprob": float(np.mean(lps)) if lps else None, "truncated": len(ids) >= max_tokens})
+    # Recreate the generator between groups to bound the lifetime of Metal resources.
+    for start in range(0, len(flat), batch):
+        group = flat[start : start + batch]
+        res = batch_generate(
+            model,
+            tok,
+            group,
+            max_tokens=max_tokens,
+            sampler=sampler,
+            completion_batch_size=batch,
+            return_token_ids=True,
+            return_logprobs=True,
+        )
+        for text, ids, lps in zip(res.texts, res.token_ids, res.logprobs, strict=True):
+            outs.append({"text": text, "n_tokens": len(ids), "mean_logprob": float(np.mean(lps)) if lps else None, "truncated": len(ids) >= max_tokens})
+        mx.clear_cache()
+        print(f"Generated {len(outs)}/{len(flat)} completions (k={k})", flush=True)
     return [outs[i * k : (i + 1) * k] for i in range(len(prompts))]
 
 
@@ -114,6 +120,8 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--workers", type=int, default=10)
     args = ap.parse_args()
+    if args.batch < 1:
+        ap.error("--batch must be at least 1")
 
     rows = load_split(args.data_dir, args.split, args.final)[: args.limit]
     out = Path("runs/eval") / f"{args.name}_{args.split}"
