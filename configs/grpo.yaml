@@ -1,0 +1,31 @@
+# Phase 6 GRPO from the shared SFT checkpoint (LoRA, MLX, Qwen3.5-4B, thinking disabled).
+model_path: data/models/Qwen3.5-4B
+# SFT LoRA adapter (adapter_config.json + adapters.safetensors); its weights keep training.
+# Which epoch folder is pending the Phase 4 dev eval. Download (gated repo, needs access):
+#   hf download adikal-25/qwen3.5-4b-cadquery-sft-mlx --revision 17a683b --local-dir data/models/sft
+sft_adapter: data/models/sft/epoch-1.0
+sft_repo: adikal-25/qwen3.5-4b-cadquery-sft-mlx
+sft_revision: 17a683ba6642f4b5269a55eb58baf1d4479a80f2
+train_split: data/splits/post_sft.jsonl
+data_dir: data
+out_dir: runs/grpo
+seed: 0
+k: 8                     # completions per prompt (group size)
+temp: 1.0                # keep 1.0: old log-probs are the untempered policy, so the sampler must be too
+max_tokens: 1536         # same as eval
+prompts_per_step: 8      # 64 completions per step
+gen_batch: 32
+logprob_batch: 2         # micro-batch for log-prob passes: [B, T, 248k] float32 log-softmax is the memory peak
+updates_per_batch: 1     # optimizer steps per rollout batch; the clip only engages when > 1
+clip_eps: 0.2
+# 100x below SFT's 2e-4. With no KL term and updates_per_batch 1, the learning rate is the
+# only thing keeping the policy near the SFT checkpoint. Try up to 5e-6 if reward is flat.
+learning_rate: 2.0e-6
+weight_decay: 0.0
+max_grad_norm: 1.0
+# Set equal to DPO's verifier spend (every scored completion, ties and parse failures included).
+# Placeholder: one pass over the 1,959 post-SFT prompts at k=8.
+verifier_budget: 15672
+verifier_workers: 8
+grad_checkpoint: true
+checkpoint_every: 10     # keep a numbered adapter every 10 steps; the latest is always adapters.safetensors
