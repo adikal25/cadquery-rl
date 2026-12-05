@@ -32,6 +32,8 @@ class Pair:
     chosen_reward: float
     rejected_reward: float
     kind: PairKind
+    chosen_index: int  # position in the group, to recover the sampled token ids
+    rejected_index: int
 
     @property
     def margin(self) -> float:
@@ -54,7 +56,7 @@ def make_pair(row_id: str, prompt: str, completions: list[str], scores: list[Sco
     if not best.valid or best.reward - worst.reward < min_margin or completions[hi] == completions[lo]:
         return None
     kind: PairKind = "valid_vs_valid" if worst.valid else "valid_vs_invalid"
-    return Pair(row_id, prompt, completions[hi], completions[lo], best.reward, worst.reward, kind)
+    return Pair(row_id, prompt, completions[hi], completions[lo], best.reward, worst.reward, kind, hi, lo)
 
 
 def group_advantages(rewards: list[float]) -> list[float]:

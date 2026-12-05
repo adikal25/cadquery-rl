@@ -30,6 +30,7 @@ def test_pair_is_best_vs_worst_with_kind():
     p = make_pair("r1", "prompt", comps, [ok(0.5), BAD, ok(0.9)], min_margin=0.1)
     assert p is not None
     assert (p.chosen, p.rejected, p.kind) == ("c", "b", "valid_vs_invalid")
+    assert (p.chosen_index, p.rejected_index) == (2, 1)
     assert p.margin == pytest.approx(ok(0.9).reward)
 
 
