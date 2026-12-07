@@ -1,3 +1,5 @@
+# Paper PDFs stay local: arXiv licenses do not grant redistribution, and this repo is public.
+doc/*.pdf
 .env
 cook-book
 docs
