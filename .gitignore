@@ -1,2 +1,13 @@
 # Paper PDFs stay local: arXiv licenses do not grant redistribution, and this repo is public.
 doc/*.pdf
+.env
+cook-book
+docs
+research_notes/*
+.DS_Store
+data/
+.venv/
+__pycache__/
+*.pyc
+runs/
+logs/

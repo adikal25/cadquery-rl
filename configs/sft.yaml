@@ -1,0 +1,18 @@
+# Phase 4 shared SFT checkpoint (LoRA, MLX, Qwen3.5-4B, thinking disabled).
+model_path: data/models/Qwen3.5-4B
+train_split: data/splits/sft.jsonl
+val_split: data/splits/dev.jsonl
+out_dir: runs/sft
+seed: 0
+epochs: 2.0
+batch_size: 2
+grad_accumulation_steps: 8   # effective batch 16 (micro-batch 8 OOMs: 248k-vocab logits)
+learning_rate: 2.0e-4
+warmup_frac: 0.03
+lora_rank: 32
+lora_scale: 2.0              # alpha / rank
+num_layers: -1               # all layers
+max_seq_length: 2048
+grad_checkpoint: true
+val_batches: 25
+checkpoints_per_epoch: 2     # checkpoint every half epoch

@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CadQuery RL Architecture</title>
+<style>
+  :root {
+    --background: #f8fafc;
+    --foreground: #172033;
+    --muted-foreground: #475569;
+    --card: #ffffff;
+    --border: #cbd5e1;
+    --secondary: #e2e8f0;
+    --secondary-foreground: #273449;
+    --code-background: #e8eef5;
+    --chart-1: #176448;
+    --chart-2: #24569b;
+    --chart-3: #75469d;
+    --chart-4: #8a4b16;
+    --chart-5: #943755;
+    --destructive: #b42318;
+    --destructive-surface: #fff2f0;
+    --warning: #a15c12;
+    --warning-surface: #fff8e7;
+    --radius: 10px;
+    --font-sans: system-ui, sans-serif;
+    --font-mono: ui-monospace, monospace;
+  }
+  body { margin: 0; background: var(--background); color: var(--foreground); font-family: var(--font-sans); }
+  .wrap { display: flex; flex-direction: column; gap: 28px; max-width: 920px; margin: 0 auto; padding: clamp(12px, 4vw, 36px); }
+  h2 { font-size: 15px; margin: 0 0 4px; }
+  .sub { font-size: 12.5px; color: var(--muted-foreground); margin: 0 0 12px; line-height: 1.45; }
+  .lane { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 10px; }
+  .lane-h { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 10px; }
+  .lane-h span:last-child { color: var(--muted-foreground); font-weight: 500; }
+  .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 8px 10px; font-size: 12px; line-height: 1.4; position: relative; }
+  .card b { display: block; font-size: 12.5px; margin-bottom: 2px; }
+  .card .u { color: var(--muted-foreground); font-size: 11px; margin-top: 4px; }
+  .k { border-left: 3px solid var(--chart-2); }
+  .g { border-left: 3px solid var(--chart-1); }
+  .side { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .side .card { border-style: dashed; }
+  svg text { font-family: var(--font-sans); }
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .zone { border-radius: var(--radius); padding: 12px; border: 1px solid var(--border); }
+  .zone.untrusted { border: 1.5px dashed var(--destructive); background: var(--destructive-surface, transparent); }
+  .zone h3 { font-size: 12.5px; margin: 0 0 8px; }
+  .zone ol { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.55; }
+  .zone li { margin-bottom: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+  .chip { background: var(--secondary); color: var(--secondary-foreground); border-radius: 999px; padding: 4px 10px; }
+  .arr { color: var(--muted-foreground); }
+  .bar { display: flex; height: 34px; border-radius: calc(var(--radius) - 2px); overflow: hidden; margin-top: 12px; font-size: 11.5px; }
+  .bar div { display: flex; align-items: center; justify-content: center; color: var(--background); font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .legend { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; font-size: 11.5px; margin-top: 8px; color: var(--muted-foreground); line-height: 1.4; }
+  .legend b { color: var(--foreground); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted-foreground); }
+  code { font-family: var(--font-mono); font-size: 11.5px; background: var(--code-background); padding: 1px 4px; border-radius: 4px; }
+  .cycle { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; counter-reset: s; }
+  .cycle .card::before { counter-increment: s; content: counter(s); position: absolute; top: 8px; right: 10px; color: var(--muted-foreground); font-size: 11px; }
+  .open { border: 1px solid var(--warning); background: var(--warning-surface, transparent); border-radius: var(--radius); padding: 12px 16px; font-size: 12.5px; line-height: 1.5; }
+  .open ul { margin: 6px 0 0; padding-left: 18px; }
+  @media (max-width: 560px) {
+    .row, .legend { grid-template-columns: 1fr 1fr; }
+    .steps, .side, .cycle { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- 1. End to end -->
+<section>
+  <h2>1 · End-to-end pipeline</h2>
+  <p class="sub">Verifier, data curation, environment, and dev baselines run locally on the Mac. Shared SFT, DPO vs GRPO, and final evaluation run on the selected ~4B training backend.</p>
+  <div class="lane">
+    <div class="lane-h"><span>Mac · CPU (local)</span><span>no GPU</span></div>
+    <div class="row">
+      <div class="card k"><b>P0 Setup</b>Repo, <code>uv</code>, pinned verifier env (trainer deps after backend pin), Pydantic configs</div>
+      <div class="card k"><b>P1 Verifier</b>Sandboxed execution, strict validity, <code>manifold3d</code> IoU + unsquared/squared CD, adversarial tests</div>
+      <div class="card k"><b>P2 Data</b><code>cd71610</code> schema audit done; build refs by running the supplied answers, drop invalid or size-mismatched rows, cache with provenance, dedup, disjoint split, lock test</div>
+      <div class="card k"><b>P3 Env + eval</b><code>CadQueryEnv</code>, metrics &amp; CIs, GPT-6.2 Sol 0-shot &amp; 3-shot on dev</div>
+    </div>
+  </div>
+  <div class="lane">
+    <div class="lane-h"><span>Training backend (pending: Tinker candidate or single GPU · ~4B base model)</span><span>matched verifier budget</span></div>
+    <div class="row">
+      <div class="card g"><b>P4 Shared SFT + 8-sample pilot</b>Base eval on dev, SFT &le; 2 epochs, shared 8-sample pilot to calibrate DPO margin &amp; reward</div>
+      <div class="card g"><b>P5 DPO</b>Offline verifier-ranked pairs from frozen SFT, frozen SFT reference</div>
+      <div class="card g"><b>P6 GRPO</b>Online policy rollouts, mean-centered group advantage, matched verifier-call budget</div>
+      <div class="card g"><b>P7 Final eval</b>Locked test set: Base, SFT, SFT+DPO, SFT+GRPO, GPT-6.2 Sol 0-shot; headline <code>pass@1</code> at <code>IoU &ge; 0.70</code> (strict <code>0.90</code> secondary)</div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card"><b>Durable storage</b>Checkpoints, data splits, reference mesh/point cache with provenance, locked test hash manifest</div>
+    <div class="card"><b>Frontier API</b><code>GPT-6.2 Sol</code>: 0-shot &amp; 3-shot on dev in P3; 0-shot on locked test once in P7 (same prompt &amp; verifier)</div>
+  </div>
+</section>
+
+<!-- 2. Post-SFT training branches -->
+<section>
+  <h2>2 · Post-SFT training branches (DPO vs GRPO, matched verifier budget)</h2>
+  <p class="sub">Both branches start from the same frozen SFT checkpoint and share the ~2k post-SFT prompt pool, sandboxed verifier pool, reference cache, reward function, and metered verifier-call budget.</p>
+  <svg viewBox="0 0 824 508" width="100%" role="img" aria-label="Post-SFT DPO vs GRPO training architecture diagram">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="var(--muted-foreground)"/>
+      </marker>
+      <marker id="a-grpo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="var(--chart-1)"/>
+      </marker>
+    </defs>
+
+    <!-- Shared top rail into both branches -->
+    <g stroke="var(--muted-foreground)" stroke-width="1.4" fill="none">
+      <line x1="126" y1="66" x2="126" y2="98" marker-end="url(#a)"/>
+      <line x1="400" y1="66" x2="400" y2="82"/>
+      <line x1="674" y1="66" x2="674" y2="98" marker-end="url(#a)"/>
+      <line x1="126" y1="82" x2="674" y2="82"/>
+    </g>
+
+    <!-- Branch outer containers -->
+    <rect x="14" y="100" width="224" height="394" rx="10" fill="none" stroke="var(--chart-3)" stroke-width="1.4" stroke-dasharray="5 3"/>
+    <rect x="562" y="100" width="224" height="394" rx="10" fill="none" stroke="var(--chart-1)" stroke-width="1.4" stroke-dasharray="5 3"/>
+
+    <!-- Inter-box arrows -->
+    <g stroke="var(--muted-foreground)" stroke-width="1.4" fill="none" marker-end="url(#a)">
+      <!-- Reference cache -> Verifier -->
+      <line x1="400" y1="150" x2="400" y2="170" stroke-dasharray="4 3"/>
+      <!-- Verifier -> Reward -->
+      <line x1="400" y1="252" x2="400" y2="274"/>
+      <!-- Sampling -> Verifier (DPO left, GRPO right) -->
+      <line x1="228" y1="198" x2="272" y2="198"/>
+      <line x1="572" y1="198" x2="528" y2="198"/>
+      <!-- Reward -> Pair builder (DPO) & Group advantage (GRPO) -->
+      <line x1="274" y1="324" x2="230" y2="324"/>
+      <line x1="526" y1="324" x2="570" y2="324"/>
+      <!-- Within Branch A & Branch B -->
+      <line x1="126" y1="370" x2="126" y2="394"/>
+      <line x1="674" y1="370" x2="674" y2="394"/>
+      <!-- Updates -> Shared checkpoint/compute log -->
+      <line x1="228" y1="444" x2="272" y2="444" stroke-dasharray="4 3"/>
+      <line x1="572" y1="444" x2="528" y2="444" stroke-dasharray="4 3"/>
+    </g>
+
+    <!-- Online GRPO policy refresh feedback loop -->
+    <path d="M 776 439 L 798 439 L 798 179 L 778 179" fill="none" stroke="var(--chart-1)" stroke-width="1.5" marker-end="url(#a-grpo)"/>
+
+    <!-- Arrow labels -->
+    <g font-size="9.5" fill="var(--muted-foreground)" text-anchor="middle">
+      <text x="256" y="191">code</text>
+      <text x="544" y="191">code</text>
+      <text x="256" y="317">reward</text>
+      <text x="544" y="317">reward</text>
+    </g>
+    <text x="811" y="309" font-size="10" fill="var(--chart-1)" text-anchor="middle" transform="rotate(90 811 309)">refresh online policy</text>
+
+    <!-- Top shared row -->
+    <g font-size="12" fill="var(--foreground)">
+      <rect x="14" y="10" width="244" height="56" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6"/>
+      <text x="24" y="31" font-weight="600">Frozen SFT checkpoint</text>
+      <text x="24" y="49" font-size="10.5" fill="var(--muted-foreground)">~4B base + SFT &le; 2 ep &middot; shared start</text>
+
+      <rect x="274" y="10" width="252" height="56" rx="8" fill="var(--card)" stroke="var(--border)"/>
+      <text x="284" y="31" font-weight="600">Post-SFT prompt pool</text>
+      <text x="284" y="49" font-size="10.5" fill="var(--muted-foreground)">~2k prompts unseen in SFT (shared)</text>
+
+      <rect x="542" y="10" width="244" height="56" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.6" stroke-dasharray="4 3"/>
+      <text x="552" y="31" font-weight="600">Matched verifier budget</text>
+      <text x="552" y="49" font-size="10.5" fill="var(--muted-foreground)">every scored attempt metered equally</text>
+
+      <!-- Branch headers -->
+      <text x="24" y="120" font-size="11" font-weight="700" fill="var(--chart-3)">BRANCH A &middot; DPO (OFFLINE)</text>
+      <text x="572" y="120" font-size="11" font-weight="700" fill="var(--chart-1)">BRANCH B &middot; GRPO (ONLINE)</text>
+
+      <!-- Center column: shared reference cache, verifier, reward, logging -->
+      <rect x="274" y="100" width="252" height="50" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3"/>
+      <text x="286" y="120" font-weight="600">Reference cache (trainer side)</text>
+      <text x="286" y="137" font-size="10.5" fill="var(--muted-foreground)">meshes + points from supplied answers</text>
+
+      <rect x="274" y="172" width="252" height="80" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.6"/>
+      <text x="286" y="192" font-weight="600">Sandboxed verifier pool</text>
+      <text x="286" y="209" font-size="10.5" fill="var(--muted-foreground)">CPU forkserver &middot; strict validity</text>
+      <text x="286" y="224" font-size="10.5" fill="var(--muted-foreground)">manifold3d IoU + unsquared CD</text>
+      <text x="286" y="239" font-size="10.5" fill="var(--muted-foreground)">shared across DPO &amp; GRPO</text>
+
+      <rect x="274" y="276" width="252" height="104" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.6"/>
+      <text x="286" y="295" font-weight="600">Shared reward (lenient hybrid)</text>
+      <text x="286" y="312" font-size="10.5" fill="var(--muted-foreground)">invalid &rarr; 0</text>
+      <text x="286" y="329" font-size="10.5" font-weight="500">0.10 + 0.70&middot;IoU + 0.20&middot;e^(&minus;&beta;&middot;d)</text>
+      <text x="286" y="346" font-size="10.5" fill="var(--muted-foreground)">&beta; = 7 (pilot-calibrated [3, 15])</text>
+      <text x="286" y="363" font-size="10.5" fill="var(--muted-foreground)">d = unsquared CD / diag_gt</text>
+
+      <rect x="274" y="410" width="252" height="72" rx="8" fill="var(--card)" stroke="var(--border)"/>
+      <text x="286" y="431" font-weight="600">Checkpoints &amp; compute log</text>
+      <text x="286" y="448" font-size="10.5" fill="var(--muted-foreground)">resume verified for both branches</text>
+      <text x="286" y="463" font-size="10.5" fill="var(--muted-foreground)">tokens &amp; compute logged separately</text>
+
+      <!-- Branch A: DPO (offline) -->
+      <rect x="24" y="136" width="204" height="86" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.4"/>
+      <text x="34" y="156" font-weight="600">Sample from frozen SFT</text>
+      <text x="34" y="173" font-size="10.5" fill="var(--muted-foreground)">8 programs / prompt</text>
+      <text x="34" y="188" font-size="10.5" fill="var(--muted-foreground)">fixed offline candidate pool</text>
+      <text x="34" y="203" font-size="10.5" fill="var(--muted-foreground)">no policy refresh</text>
+
+      <rect x="24" y="276" width="204" height="94" rx="8" fill="var(--card)" stroke="var(--border)"/>
+      <text x="34" y="296" font-weight="600">Form preference pairs</text>
+      <text x="34" y="313" font-size="10.5" fill="var(--muted-foreground)">chosen / rejected &gt; margin</text>
+      <text x="34" y="328" font-size="10.5" fill="var(--muted-foreground)">margin set by P4 pilot</text>
+      <text x="34" y="343" font-size="10.5" fill="var(--muted-foreground)">track valid-vs-valid &amp;</text>
+      <text x="34" y="358" font-size="10.5" fill="var(--muted-foreground)">valid-vs-invalid separately</text>
+
+      <rect x="24" y="396" width="204" height="86" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.6"/>
+      <text x="34" y="416" font-weight="600">Pairwise DPO loss</text>
+      <text x="34" y="433" font-size="10.5" fill="var(--muted-foreground)">reference = frozen SFT</text>
+      <text x="34" y="448" font-size="10.5" fill="var(--muted-foreground)">reuse cached pairs within</text>
+      <text x="34" y="463" font-size="10.5" fill="var(--muted-foreground)">recorded token budget</text>
+
+      <!-- Branch B: GRPO (online) -->
+      <rect x="572" y="136" width="204" height="86" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.4"/>
+      <text x="582" y="156" font-weight="600">Sample current policy</text>
+      <text x="582" y="173" font-size="10.5" fill="var(--muted-foreground)">8 programs / prompt</text>
+      <text x="582" y="188" font-size="10.5" fill="var(--muted-foreground)">refreshed as policy updates</text>
+      <text x="582" y="203" font-size="10.5" fill="var(--muted-foreground)">init from frozen SFT</text>
+
+      <rect x="572" y="276" width="204" height="94" rx="8" fill="var(--card)" stroke="var(--border)"/>
+      <text x="582" y="296" font-weight="600">Group advantage</text>
+      <text x="582" y="314" font-size="11" font-weight="500">A = r &minus; mean(group)</text>
+      <text x="582" y="330" font-size="10.5" fill="var(--muted-foreground)">equal rewards &rarr; A = 0</text>
+      <text x="582" y="345" font-size="10.5" fill="var(--muted-foreground)">applied to sampled</text>
+      <text x="582" y="360" font-size="10.5" fill="var(--muted-foreground)">completion tokens</text>
+
+      <rect x="572" y="396" width="204" height="86" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6"/>
+      <text x="582" y="416" font-weight="600">Clipped policy loss</text>
+      <text x="582" y="433" font-size="10.5" fill="var(--muted-foreground)">updates current policy</text>
+      <text x="582" y="448" font-size="10.5" fill="var(--muted-foreground)">logs zero-var groups, IoU,</text>
+      <text x="582" y="463" font-size="10.5" fill="var(--muted-foreground)">entropy, length, clip frac</text>
+    </g>
+  </svg>
+</section>
+
+<!-- 3. Verifier -->
+<section>
+  <h2>3 · Verifier: one program, start to finish</h2>
+  <p class="sub">Generated code is untrusted. It never sees reference files, and a crash or hang only kills its own child process.</p>
+  <div class="steps">
+    <div class="zone">
+      <h3>Trainer side (trusted)</h3>
+      <ol>
+        <li>Extract the program from the model output (fenced code block)</li>
+        <li>Send it to a <b>forkserver</b> with CadQuery already imported and OCCT set to one thread</li>
+        <li style="list-style:none;margin-left:-18px;color:var(--muted-foreground)">… child runs (right) …</li>
+        <li value="7">Receive mesh bytes or a failure reason over a pipe</li>
+        <li>Load the reference mesh and points from the cache (built from the row's supplied answer, with provenance)</li>
+        <li>Compute <code>manifold3d</code> volumetric <b>IoU</b> (no scale or rotation alignment), unsquared <code>d = CD / diag_gt</code>, and CAD-Coder squared unit-box CD (<code>&times;10&sup3;</code>) for reporting</li>
+        <li>Compute the reward and log the failure type</li>
+      </ol>
+    </div>
+    <div class="zone untrusted">
+      <h3>Sandboxed child (untrusted)</h3>
+      <ol start="3">
+        <li>Fresh process with an empty temp working dir, memory limit, and no access to reference files</li>
+        <li>Run the program with a hard timeout (~5 s), then <code>SIGKILL</code> the process group</li>
+        <li>Strict checks on <code>result</code>: at least one solid, valid B-Rep, <b>positive volume per solid</b> (rejects inverted solids), and no stray 2D faces. Any failure &rarr; invalid</li>
+        <li>Tessellate into a mesh and send it back</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Data -->
+<section>
+  <h2>4 · Data pipeline and splits</h2>
+  <p class="sub">Near-identical parts stay in one split, so the test set can't leak into training. References come from running each row's supplied CadQuery answer, which shares the prompt's coordinates; rows that fail, are invalid, or disagree with the prompt's stated size are dropped.</p>
+  <div class="chips">
+    <span class="chip">train_high.json @ cd71610 &middot; 8,177</span><span class="arr">&rarr;</span>
+    <span class="chip">run supplied answers</span><span class="arr">&rarr;</span>
+    <span class="chip">validate, size-check &amp; cache refs</span><span class="arr">&rarr;</span>
+    <span class="chip">dedup (id, hash, CD &lt; 3e-4)</span><span class="arr">&rarr;</span>
+    <span class="chip">stratified split</span>
+  </div>
+  <div class="bar" aria-label="Split sizes">
+    <div style="flex:4800;background:var(--chart-1)">SFT ~4.8k</div>
+    <div style="flex:2000;background:var(--chart-2)">post-SFT ~2k</div>
+    <div style="flex:450;background:var(--chart-4)">dev</div>
+    <div style="flex:900;background:var(--chart-5)">test ~900</div>
+  </div>
+  <div class="legend">
+    <div><b>SFT ~4.8k</b> &middot; supervised fine-tuning only</div>
+    <div><b>post-SFT ~2k</b> &middot; shared pool for pilot + DPO / GRPO, never seen in SFT</div>
+    <div><b>dev ~450</b> &middot; checkpoint choice, tuning, GPT-6.2 Sol 0-shot &amp; 3-shot</div>
+    <div><b>test ~900</b> &middot; locked hash manifest, evaluated once in P7</div>
+  </div>
+</section>
+
+<!-- 5. Shared pilot & metric contract -->
+<section>
+  <h2>5 · Shared pilot &amp; metric contract</h2>
+  <p class="sub">Both branches are calibrated on the same pilot slice and judged under one verifier budget and evaluation protocol.</p>
+  <p class="sub">The README shows the planned results table for the ~4B base model, SFT checkpoint, DPO and GRPO branches, and zero-shot GPT-6.2 Sol.</p>
+  <div class="cycle">
+    <div class="card"><b>Shared 8-sample pilot</b>Measures DPO pair yield, GRPO reward variance, valid IoU spread, and reward&ndash;IoU agreement on a slice of post-SFT prompts; calibrates <code>&beta; = clip(ln 2 / median(d), 3, 15)</code>.</div>
+    <div class="card"><b>Matched verifier budget</b>Counts every scored attempt for both DPO and GRPO (parse fails, invalid solids, ties); calibration calls logged separately.</div>
+    <div class="card"><b>Headline <code>pass@1</code></b>Valid solid and volumetric <code>IoU &ge; 0.70</code> in specified coordinates; 1 attempt per prompt, fixed decoding, no retries.</div>
+    <div class="card"><b>Secondary metrics</b>Strict <code>IoU &ge; 0.90</code> <code>pass@1</code>, valid-solid rate, mean IoU (invalid = 0), valid-only median <code>d</code>, CAD-Coder squared CD (<code>&times;10&sup3;</code>), and <code>pass@8</code>.</div>
+    <div class="card"><b>Statistical test</b>Paired prompt-level <code>pass@1</code> diffs with 10k bootstrap 95% CIs (branches vs SFT, DPO vs GRPO, gap to GPT-6.2 Sol).</div>
+    <div class="card"><b>Checkpointing &amp; resume</b>Checkpoint and verify resume for both DPO and GRPO; record training tokens and compute separately.</div>
+  </div>
+</section>
+
+<!-- 6. Repo -->
+<section>
+  <h2>6 · Proposed code layout</h2>
+  <table>
+    <tr><th>Module</th><th>Responsibility</th><th>Phase</th></tr>
+    <tr><td><code>cadrl/config.py</code></td><td>Pydantic YAML configs: <code>DataConfig</code>, <code>RewardConfig</code>, <code>SFTConfig</code>, <code>DPOConfig</code>, <code>GRPOConfig</code>, <code>EvalConfig</code></td><td>P0</td></tr>
+    <tr><td><code>cadrl/verifier/</code></td><td>Sandboxed <code>forkserver</code>, strict validity checks, tessellation, <code>manifold3d</code> IoU, unsquared &amp; squared CD</td><td>P1</td></tr>
+    <tr><td><code>cadrl/reward.py</code></td><td>Verifier result &rarr; scalar reward (<code>invalid &rarr; 0</code>, lenient hybrid <code>0.10 + 0.70&middot;IoU + 0.20&middot;e^(&minus;&beta;&middot;d)</code>)</td><td>P1</td></tr>
+    <tr><td><code>cadrl/data/</code></td><td>Pin <code>cd71610</code>, run supplied answers as refs, validate, size-check &amp; cache with provenance, dedup, stratified splits, test lock</td><td>P2</td></tr>
+    <tr><td><code>cadrl/env.py</code></td><td><code>CadQueryEnv</code>: <code>reset()</code> / <code>step(program)</code> returning reward + verifier info</td><td>P3</td></tr>
+    <tr><td><code>cadrl/eval/</code></td><td>Generation, <code>pass@1</code>/<code>pass@8</code>, secondary metrics, 10k bootstrap CIs, GPT-6.2 Sol API client</td><td>P3, P7</td></tr>
+    <tr><td><code>cadrl/train/sft.py</code></td><td>Shared SFT on assistant completion tokens (&le; 2 epochs, half-epoch checkpoints)</td><td>P4</td></tr>
+    <tr><td><code>cadrl/train/pilot.py</code></td><td>Shared 8-sample pilot from frozen SFT to calibrate DPO margin &amp; reward</td><td>P4</td></tr>
+    <tr><td><code>cadrl/train/dpo.py</code></td><td>Offline pair filtering (valid-vs-valid &amp; valid-vs-invalid) and pairwise DPO loss vs frozen SFT</td><td>P5</td></tr>
+    <tr><td><code>cadrl/train/grpo.py</code></td><td>Online rollouts, mean-centered group advantage, clipped policy loss, matched verifier budget</td><td>P6</td></tr>
+  </table>
+</section>
+
+<div class="open">
+  <b>Still to decide</b>
+  <ul>
+    <li><b>4B model &amp; training backend:</b> pin exact ~4B model/revision, adapter &amp; decoding settings, and backend (Tinker candidate vs single GPU backend supporting both DPO and GRPO from one SFT checkpoint).</li>
+  </ul>
+</div>
+
+</div>
+</body>
+</html>

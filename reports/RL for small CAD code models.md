@@ -4,9 +4,28 @@
 
 Use one **~4B base model** for text-to-CadQuery. Train a shared SFT checkpoint with completion-token cross-entropy, then compare two branches initialized from it. **DPO** trains on verifier-ranked pairs from fixed SFT samples using the frozen SFT reference. **GRPO** refreshes samples from the current policy and uses a clipped policy loss with mean-centered group rewards. Both branches start with eight samples per prompt and use the same verifier and reward. Match the verifier-call budget and record training tokens and compute separately.
 
-**First-attempt pass@1** is the primary endpoint. A valid solid with volumetric IoU ≥ 0.90 in the specified coordinates passes. Evaluate the base, SFT, SFT+DPO, SFT+GRPO, and **GPT‑6.2 Sol** zero-shot on the same locked test prompts, with one attempt per prompt and no verifier feedback. Report paired gains over SFT and the gap to Sol. Run the three-shot frontier condition separately on dev.
+**First-attempt pass@1** is the primary endpoint. A valid solid with volumetric **IoU ≥ 0.70** in the specified coordinates passes, with strict **IoU ≥ 0.90** reported alongside as a secondary pass rate. Evaluate the base, SFT, SFT+DPO, SFT+GRPO, and **GPT‑6.2 Sol** zero-shot on the same locked test prompts, with one attempt per prompt and no verifier feedback. Report paired gains over SFT and the gap to Sol. Run the three-shot frontier condition separately on dev.
 
 The exact 4B checkpoint and training backend are pending. See the [project plan](../.agents/tasks/todo.md) for the evaluation protocol and implementation checklist.
+
+### Dataset audit
+
+The pinned high-quality subset has 8,177 rows with one English prompt, one synthesized CadQuery answer, and a unique `model_path` per row. The prompts describe operations such as sketching with explicit coordinates, rotating workplanes, and extruding profiles. A text scan found `.extrude()` calls in 7,637 answers. The file supplies SFT examples. DPO pairs and GRPO reward groups come from scoring our own generated programs. [Pinned CAD-Coder subset](https://huggingface.co/datasets/gudo7208/CAD-Coder/blob/cd71610/cad_data_train_high.json) · [CAD-Coder paper](https://arxiv.org/abs/2505.19713)
+
+Reference shapes come from executing each row's supplied CadQuery answer, which shares the prompt's coordinate frame. The raw DeepCAD geometry behind `model_path` is not used directly: it is in real-world units at arbitrary positions, and each prompt rescales its part by a different factor (median 1.5×, p5–p95 0.17×–15×), so a correct program would score near-zero IoU against it. Rows whose answer fails to execute, fails strict validity, or disagrees with the prompt's stated dimensions are dropped and logged. The reference programs have yet to be executed in our verifier. An eight-sample pilot from the shared SFT checkpoint will measure usable DPO pairs, nonzero-variance GRPO groups, and the frequency of geometric differences between valid candidates.
+
+### Metrics and reward
+
+- **Primary and secondary metrics**:
+  - **Headline `pass@1`**: valid solid with volumetric **`IoU ≥ 0.70`** in the specified coordinates, evaluated on one attempt per prompt under a fixed, recorded decoding configuration with no retries or verifier feedback; strict **`IoU ≥ 0.90`** is reported alongside as a secondary pass rate.
+  - **Supporting metrics**: `Valid-solid rate`, `Mean IoU` (invalid outputs scored `0`), secondary `pass@8` (eight independent attempts per prompt), and paired prompt-level `pass@1` differences with 10,000-resample bootstrap 95% confidence intervals (each branch vs. SFT, DPO vs. GRPO, and each branch vs. GPT‑6.2 Sol).
+  - **Chamfer distance (two distinct definitions)**:
+    1. *Diagnostics and reward shaping (`d`)*: **unsquared** symmetric mean Euclidean distance between fixed-seed 4,096 sampled surface points divided by the reference bounding-box diagonal `diag_gt` (dimensionless fraction of part size; valid-only median reported).
+    2. *Paper comparison (`CD × 10³`)*: **squared**, two-direction **summed** Chamfer distance on unit-box normalized shapes reported `× 10³`, matching `CAD-Coder` ([arXiv:2505.19713](https://arxiv.org/abs/2505.19713), Eq. 2).
+- **Reward (finalized)**:
+  - Invalid outputs (crash, timeout, missing `result`, non-solid, broken B-Rep, inverted/negative-volume solid, stray 2D faces, OOB bbox) score **`0.0`**.
+  - Valid solids (valid non-degenerate multi-solid compounds allowed) score **`0.10 + 0.70·IoU + 0.20·exp(-β·d)`**, where `d` is the unsquared symmetric mean Euclidean surface distance divided by `diag_gt` (fixed-seed 4,096 surface points), default **`β = 7.0`** (lenient: half credit at ~10% diagonal error), calibrated once on the Phase 4 pilot as `clip(ln(2)/median(d_valid), 3.0, 15.0)`, and smooth everywhere (no step jump at the eval threshold).
+  - This differs from `CAD-Coder` ([arXiv:2505.19713](https://arxiv.org/abs/2505.19713)), which uses a piecewise-linear squared Chamfer distance plus a `<think>`/Python format reward with no volumetric IoU; in `CAD-Coder`, `β = 0.001` is the GRPO KL penalty rather than a reward decay constant.
 
 ---
 
