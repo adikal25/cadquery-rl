@@ -9,3 +9,9 @@ __pycache__/
 *.pyc
 runs/
 logs/
+# Files holding private tinker:// checkpoint paths stay local.
+runs/grpo_tinker/*/checkpoints.jsonl
+runs/grpo_tinker/*/config.json
+runs/grpo_tinker/*.log
+runs/eval/grpo_dev_full/summary.json
+runs/tinker_import/*/conversion_report.json
