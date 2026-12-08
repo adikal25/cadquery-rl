@@ -1,9 +1,7 @@
-"""Turning scored sample groups into training signal: DPO pairs and GRPO advantages.
+"""Turning a scored sample group into a DPO pair, and metering verifier calls.
 
-Both branches start from the same thing: a prompt and k completions, each scored by the
-shared verifier. DPO keeps one chosen/rejected pair per prompt; GRPO keeps every completion
-with an advantage relative to its group. Everything here is backend-free (no MLX) so it can
-be tested anywhere and shared by the Phase 4 pilot report.
+A group is one prompt with k completions, each scored by the shared verifier. Backend-free so
+it can be tested anywhere.
 """
 
 from __future__ import annotations
@@ -57,23 +55,6 @@ def make_pair(row_id: str, prompt: str, completions: list[str], scores: list[Sco
         return None
     kind: PairKind = "valid_vs_valid" if worst.valid else "valid_vs_invalid"
     return Pair(row_id, prompt, completions[hi], completions[lo], best.reward, worst.reward, kind, hi, lo)
-
-
-def group_advantages(rewards: list[float]) -> list[float]:
-    """Reward minus the group mean (no std division).
-
-    Dividing by the group std would blow tiny reward differences up to unit size, so a group
-    of near misses would be pushed as hard as a group with one clear success.
-    A group with equal rewards yields all-zero advantages and contributes no gradient.
-    """
-    if not rewards:
-        return []
-    mean = sum(rewards) / len(rewards)
-    return [r - mean for r in rewards]
-
-
-def is_zero_variance(rewards: list[float], tol: float = 1e-9) -> bool:
-    return max(rewards) - min(rewards) <= tol
 
 
 class BudgetExhausted(RuntimeError):

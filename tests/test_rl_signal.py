@@ -5,8 +5,6 @@ import pytest
 from cadrl.rl.signal import (
     BudgetExhausted,
     VerifierBudget,
-    group_advantages,
-    is_zero_variance,
     make_pair,
 )
 
@@ -58,20 +56,6 @@ def test_identical_text_gives_no_pair():
 def test_length_mismatch_raises():
     with pytest.raises(ValueError):
         make_pair("r", "x", ["a"], [ok(0.1), ok(0.2)], min_margin=0.0)
-
-
-def test_advantages_center_on_group_mean_without_scaling():
-    adv = group_advantages([0.0, 0.5, 1.0])
-    assert adv == pytest.approx([-0.5, 0.0, 0.5])
-    # Near misses stay small rather than being scaled up to unit size.
-    small = group_advantages([0.80, 0.81])
-    assert max(abs(a) for a in small) == pytest.approx(0.005)
-
-
-def test_tied_group_is_zero_variance_and_zero_advantage():
-    assert is_zero_variance([0.3, 0.3, 0.3])
-    assert group_advantages([0.3, 0.3, 0.3]) == pytest.approx([0.0, 0.0, 0.0])
-    assert not is_zero_variance([0.3, 0.31])
 
 
 def test_budget_refuses_to_overspend_and_round_trips():

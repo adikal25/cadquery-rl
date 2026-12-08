@@ -1,5 +1,5 @@
-"""Backend-free parts of DPO: picking a pair's token ids from a sampled group, the cached pair
-record, and the loss. Kept out of ``cadrl.train.dpo`` so tests run without MLX, pydantic or yaml.
+"""Backend-free parts of DPO: choosing a pair from a scored rollout group, laying out its tokens
+for a training datum, and the loss. Kept free of tinker/torch so tests run anywhere.
 """
 
 from __future__ import annotations
@@ -9,14 +9,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-from cadrl.rl.rollout import Group
 from cadrl.rl.signal import PairKind, make_pair
 
 
 @dataclass
 class PairRecord:
-    """One cached DPO pair. Reference log-probs are summed over completion tokens under the
-    frozen SFT model; they stay None until the ``pairs`` step fills them in."""
+    """One cached DPO pair. Reference log-probs are the frozen SFT model's summed completion
+    log-probs; they stay None until the reference pass fills them in."""
 
     row_id: str
     kind: PairKind
@@ -34,34 +33,44 @@ class PairRecord:
 
     @property
     def n_tokens(self) -> int:
-        """Tokens run through the model per training pass (prompt is fed twice)."""
+        """Tokens run through the model per training pass (the prompt is fed twice)."""
         return 2 * len(self.prompt_ids) + len(self.chosen_ids) + len(self.rejected_ids)
 
 
-def with_stop(ids: list[int], truncated: bool, stop_id: int) -> list[int]:
-    """Append the end-of-turn token to a finished completion if the sampler left it off, so
-    DPO also scores when to stop, matching the SFT layout (answer + ``<|im_end|>``)."""
-    if truncated or (ids and ids[-1] == stop_id):
-        return list(ids)
-    return [*ids, stop_id]
+def select_pair(group: dict, min_margin: float) -> PairRecord | None:
+    """Best-vs-worst pair of one scored rollout group (see ``make_pair``), with sampled token ids.
 
-
-def select_pair(group: Group, min_margin: float, stop_id: int) -> PairRecord | None:
-    """Best-vs-worst pair of a scored group (see ``make_pair``) with the sampled token ids."""
-    scores = [SimpleNamespace(**s) for s in group.scores]
-    p = make_pair(group.row_id, group.prompt, group.texts, scores, min_margin)
+    ``group`` is one line of ``rollouts.jsonl``: ``row_id``, ``prompt_ids`` and ``completions``,
+    each completion holding its sampled ``tokens``, ``text`` and verifier score fields.
+    Sampled tokens are used as-is (stop token included when the sampler emitted one), the same
+    layout ``grpo_tinker`` trains on.
+    """
+    comps = group["completions"]
+    p = make_pair(group["row_id"], "", [c["text"] for c in comps], [SimpleNamespace(**c) for c in comps], min_margin)
     if p is None:
         return None
-    c, r = p.chosen_index, p.rejected_index
     return PairRecord(
-        group.row_id,
+        group["row_id"],
         p.kind,
-        group.prompt_ids,
-        with_stop(group.completion_ids[c], group.truncated[c], stop_id),
-        with_stop(group.completion_ids[r], group.truncated[r], stop_id),
+        group["prompt_ids"],
+        comps[p.chosen_index]["tokens"],
+        comps[p.rejected_index]["tokens"],
         p.chosen_reward,
         p.rejected_reward,
     )
+
+
+def datum_arrays(prompt_ids: list[int], completion_ids: list[int]) -> tuple[list[int], list[int], list[float]]:
+    """(model input, target tokens, weights) for next-token training on prompt + completion.
+
+    Target i is the token after input position i, so the input drops the last completion token
+    and the targets drop the first prompt token. Weights are 1 on completion targets only, so a
+    weighted sum of target log-probs is the completion's log-probability.
+    """
+    if not prompt_ids or not completion_ids:
+        raise ValueError("prompt and completion must be non-empty")
+    ob = len(prompt_ids) - 1
+    return prompt_ids + completion_ids[:-1], [0] * ob + completion_ids, [0.0] * ob + [1.0] * len(completion_ids)
 
 
 def save_pairs(path: Path, pairs: list[PairRecord]) -> None:
@@ -70,12 +79,12 @@ def save_pairs(path: Path, pairs: list[PairRecord]) -> None:
 
 
 def load_pairs(path: Path) -> list[PairRecord]:
-    return [PairRecord(**json.loads(line)) for line in Path(path).open()]
+    return [PairRecord(**json.loads(line)) for line in Path(path).open() if line.strip()]
 
 
 def dpo_loss(xp, pi_chosen, pi_rejected, ref_chosen, ref_rejected, beta: float):
-    """Sigmoid DPO loss on summed completion log-probs, for any numpy-like namespace ``xp``
-    (numpy in tests, ``mlx.core`` in training).
+    """Sigmoid DPO loss on summed completion log-probs, for a numpy-like namespace ``xp``
+    (numpy in tests, torch in the Tinker custom loss).
 
     Returns (mean loss, z) where z = beta·((pi_c − ref_c) − (pi_r − ref_r)) is the implicit
     reward margin per pair. ``logaddexp(0, −z)`` is −log σ(z) without overflow for large |z|.
