@@ -62,6 +62,7 @@ Source of truth for scope and progress. Background research: `reports/RL for sma
 - [ ] Evaluate the 4B base model zero-shot on dev.
 - [ ] Train SFT with token cross-entropy on assistant completion tokens, masking the prompt. Train for at most two epochs and checkpoint every half epoch.
 - [ ] Select one SFT checkpoint on dev for both branches. Record pass@1, pass@8, and output entropy.
+  - 2026-12-03: chose epoch 1.5 (`runs/sft/0003480_adapters.safetensors`) by user decision; the epoch-2.0 comparison was stopped at 140/202 generations. Epoch 1.5 on the first 202 dev prompts (greedy): pass@1 91.1% (CI 87.1–94.6%), strict 89.6%, valid 97.0%, mean IoU 0.921. Still to record: pass@8 and output entropy.
 - [ ] Run a shared pilot on a small slice of the post-SFT training pool. Draw eight programs per prompt from the frozen SFT checkpoint and keep per-attempt validity, IoU, normalized Chamfer distance, and reward.
 - [ ] Report the share of prompts with a clear DPO pair, the share with nonzero GRPO reward variance, the share with two valid candidates that differ meaningfully in IoU, and the share of valid candidates with `IoU == 0`. Break out all-invalid groups and check how often valid-vs-valid reward rankings agree with IoU. Use the pilot to set the minimum preference margin, calibrate `β = clip(ln(2)/median(d_valid), 3.0, 15.0)` once, and estimate how much usable data each branch gets at the same verifier budget.
 
@@ -71,8 +72,11 @@ Source of truth for scope and progress. Background research: `reports/RL for sma
 - [ ] Log pair counts, reward margins, training tokens, and compute. Checkpoint and verify resume.
 
 ## Phase 6 — GRPO
-- [ ] Sample eight programs per prompt from the current policy and refresh rollouts as it updates.
-- [ ] Compute each completion’s advantage as its reward minus its group mean. Apply it to sampled completion tokens and use a clipped policy loss. Groups with equal rewards yield zero advantage.
+- GRPO run 1 (2026-12-06, Tinker, `src/cadrl/train/grpo_tinker.py`, logs in `runs/grpo_tinker/run1/`): started from the imported SFT adapter (`$TINKER_SFT_INIT` in the local `.env`, which lacks the MLX LoRA on `linear_attn.in_proj_a`/`in_proj_b`), 32 prompts × 8 samples per step at temperature 1.0, Tinker `ppo` loss (clip 0.8/1.2), LR 2e-5, β = 7.0 (pilot skipped). Stopped by user decision at step 34 of 61 after training plateaued.
+  - Full dev (439 prompts, greedy; `runs/eval/grpo_dev_full/`): SFT import 92.5% pass@1; step 20 95.0% (+2.5 pts, paired 95% CI +0.7 to +4.6); step 30 95.0% (+2.5, CI +0.5 to +4.6). Strict 90.4 → 93.4 / 93.6; valid 97.7 → 98.9 / 98.6.
+  - Step 20 (5,376 verifier calls) is the GRPO checkpoint for the DPO comparison; match DPO to that budget. Step 30 (7,680 calls) is published as a private adapter at `adikal-25/qwen3.5-4b-cadquery-grpo-step30`. Both were chosen on dev, so dev numbers are optimistic; use the locked test set for reporting.
+- [x] Sample eight programs per prompt from the current policy and refresh rollouts as it updates.
+- [x] Compute each completion’s advantage as its reward minus its group mean. Apply it to sampled completion tokens and use a clipped policy loss. Groups with equal rewards yield zero advantage.
 - [ ] Match DPO’s verifier-call budget. Count every sampled completion scored, including parse failures, invalid programs, and tied groups. Log any calibration calls separately and record training tokens and compute for both methods.
 - [ ] Log zero-variance group share, valid-solid rate, IoU, entropy, completion length, and clip fraction. Checkpoint and verify resume.
 
