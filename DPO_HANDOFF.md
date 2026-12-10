@@ -193,20 +193,30 @@ uv sync
   ```
 
 ### Reproduce identical `data/refs/` and `data/splits/`
-Either copy `data/refs/` and `data/splits/` from your collaborator, **or** rebuild them deterministically from Hugging Face `gudo7208/CAD-Coder` (`cad_data_train_high.json` at revision `cd71610`):
+
+**Primary option — download from the private Hugging Face dataset.** Ask the owner to grant your Hugging Face account access to `adikal-25/cadquery-rl-data`, run `hf auth login`, then:
+
+```python
+from huggingface_hub import snapshot_download
+snapshot_download("adikal-25/cadquery-rl-data", repo_type="dataset", local_dir="data")
+```
+
+This populates `data/refs/` and `data/splits/` (`sft.jsonl`, `post.jsonl`, `dev.jsonl`, `test_manifest.json`). **`test.jsonl` is intentionally withheld** — the owner runs the locked test eval, so you never need it. Collaborators should verify only the `sft`/`post`/`dev` row counts below; the test-manifest parity script further down applies only to the owner or to the rebuild path.
+
+**Fallback — rebuild deterministically** from Hugging Face `gudo7208/CAD-Coder` (`cad_data_train_high.json` at revision `cd71610`), which also regenerates `test.jsonl`:
 
 ```bash
 .venv/bin/python -m cadrl.data.build_refs --workers 10
 .venv/bin/python -m cadrl.data.split
 ```
 
-Confirm exact split parity by checking `data/splits/test_manifest.json`:
+Confirm split parity (collaborators: check `sft`/`post`/`dev` counts; the `test.jsonl` line and manifest hash apply to the owner / rebuild path only):
 - `sft.jsonl`: 4,703 rows
 - `post.jsonl`: **1,959 rows** (DPO training pool)
 - `dev.jsonl`: **439 rows** (dev eval)
 - `test.jsonl`: **882 rows**, manifest `sha256` must equal `b2516d509063160cf87a75dd55566a2fc1f302d623e9bc196472ed46c92064f2`.
 
-**How the manifest `sha256` is computed (do not use `shasum` on the file):** it is *not* a hash of the raw `test.jsonl` bytes. `cadrl.data.split` hashes `"\n".join(f"{row_id}\t{code_sha}")` over the test rows in file order (UTF-8), where `code_sha` is the per-row reference-code hash stored in each jsonl row. `shasum -a 256 data/splits/test.jsonl` will therefore never match. Check parity with:
+**How the manifest `sha256` is computed (do not use `shasum` on the file):** it is *not* a hash of the raw `test.jsonl` bytes. `cadrl.data.split` hashes `"\n".join(f"{row_id}\t{code_sha}")` over the test rows in file order (UTF-8), where `code_sha` is the per-row reference-code hash stored in each jsonl row. `shasum -a 256 data/splits/test.jsonl` will therefore never match. Owner / rebuild path only (requires `test.jsonl`), check parity with:
 
 ```bash
 .venv/bin/python - <<'PY'
@@ -219,7 +229,7 @@ print("test split parity OK", len(rows), h)
 PY
 ```
 
-Also confirm `sft`/`post`/`dev`/`test` row_ids are pairwise disjoint (they are in the reference data).
+Also confirm `sft`/`post`/`dev` (and `test`, if you have it) row_ids are pairwise disjoint (they are in the reference data).
 
 ---
 
