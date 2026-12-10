@@ -204,7 +204,22 @@ Confirm exact split parity by checking `data/splits/test_manifest.json`:
 - `sft.jsonl`: 4,703 rows
 - `post.jsonl`: **1,959 rows** (DPO training pool)
 - `dev.jsonl`: **439 rows** (dev eval)
-- `test.jsonl`: **882 rows**, `sha256` must equal `b2516d509063160cf87a75dd55566a2fc1f302d623e9bc196472ed46c92064f2`.
+- `test.jsonl`: **882 rows**, manifest `sha256` must equal `b2516d509063160cf87a75dd55566a2fc1f302d623e9bc196472ed46c92064f2`.
+
+**How the manifest `sha256` is computed (do not use `shasum` on the file):** it is *not* a hash of the raw `test.jsonl` bytes. `cadrl.data.split` hashes `"\n".join(f"{row_id}\t{code_sha}")` over the test rows in file order (UTF-8), where `code_sha` is the per-row reference-code hash stored in each jsonl row. `shasum -a 256 data/splits/test.jsonl` will therefore never match. Check parity with:
+
+```bash
+.venv/bin/python - <<'PY'
+import json, hashlib
+rows = [json.loads(l) for l in open("data/splits/test.jsonl")]
+m = json.load(open("data/splits/test_manifest.json"))
+h = hashlib.sha256("\n".join(f"{r['row_id']}\t{r['code_sha']}" for r in rows).encode()).hexdigest()
+assert h == m["sha256"] and [r["row_id"] for r in rows] == m["row_ids"], "split mismatch"
+print("test split parity OK", len(rows), h)
+PY
+```
+
+Also confirm `sft`/`post`/`dev`/`test` row_ids are pairwise disjoint (they are in the reference data).
 
 ---
 
