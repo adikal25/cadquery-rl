@@ -3,7 +3,7 @@ cook-book
 docs
 research_notes/*
 .DS_Store
-data/
+/data/
 .venv/
 __pycache__/
 *.pyc
