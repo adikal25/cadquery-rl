@@ -7,7 +7,7 @@ dependencies = [
     "cadquery==2.3.1",
     "huggingface-hub>=2.5.0",
     "manifold3d>=3.5.5",
-    "mlx-lm>=0.32.2",
+    "mlx-lm>=0.32.2; platform_machine == 'arm64'",
     "numpy<2",
     "psutil>=7.2.2",
     "pydantic>=2.14.4",
