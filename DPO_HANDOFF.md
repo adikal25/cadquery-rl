@@ -194,7 +194,7 @@ uv sync
 
 ### Reproduce identical `data/refs/` and `data/splits/`
 
-**Primary option — download from the private Hugging Face dataset.** Ask the owner to grant your Hugging Face account access to `adikal-25/cadquery-rl-data`, run `hf auth login`, then:
+**Primary option — download from the public Hugging Face dataset** [`adikal-25/cadquery-rl-data`](https://huggingface.co/datasets/adikal-25/cadquery-rl-data) (no login needed):
 
 ```python
 from huggingface_hub import snapshot_download
