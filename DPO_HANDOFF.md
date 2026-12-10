@@ -2,6 +2,23 @@
 
 This document is written so either a human collaborator or an AI coding agent (e.g., Claude Code) can run the **DPO branch** of this study on **Tinker**, **PyTorch GPUs** (TRL / Unsloth / Axolotl / vLLM), or **Apple Silicon (MLX)** while staying strictly apples-to-apples with the completed **SFT** and **GRPO** baselines.
 
+## 0. Start Here
+
+| What | Where |
+| --- | --- |
+| Code | https://github.com/adikal25/cadquery-rl (`main`) |
+| Data (splits + reference solids) | https://huggingface.co/datasets/adikal-25/cadquery-rl-data (public; `test.jsonl` withheld) |
+| SFT starting adapter (MLX) | https://huggingface.co/adikal-25/qwen3.5-4b-cadquery-sft-mlx (`epoch-1.5/`) |
+
+```bash
+git clone https://github.com/adikal25/cadquery-rl.git && cd cadquery-rl
+uv sync                                   # Python 3.11 env in .venv
+.venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('adikal-25/cadquery-rl-data', repo_type='dataset', local_dir='data')"
+.venv/bin/pytest -q                       # verifier sanity check before spending compute
+```
+
+Then pick a backend in Section 3 and follow Sections 2, 5 and 6 exactly. Return the artifacts listed in Section 6.
+
 ---
 
 ## 1. Study Goal & Current State
