@@ -2,9 +2,10 @@
 
 Each program runs in its own child forked from a forkserver that has cadquery preloaded.
 The child gets a fresh empty temp dir as cwd, an import allowlist, no ``open``, a CPU and
-file-size rlimit, and a best-effort address-space rlimit. The parent enforces a wall-clock
-timeout and an RSS ceiling (macOS ignores RLIMIT_AS), killing the child's process group
-with SIGKILL. The child never sees reference geometry: it returns only its own mesh.
+file-size rlimit. The parent enforces a wall-clock timeout and an RSS ceiling, killing the
+child's process group with SIGKILL. There is no address-space rlimit: macOS ignores it, and on
+Linux OCCT's threads reserve enough virtual memory that a 2 GB cap killed valid programs, so
+the RSS ceiling is the one memory limit on every platform. The child never sees reference geometry: it returns only its own mesh.
 """
 
 from __future__ import annotations
@@ -168,12 +169,11 @@ def _child(conn: Connection, code: str, limits: Limits) -> None:
         (resource.RLIMIT_CPU, (cpu, cpu)),
         (resource.RLIMIT_FSIZE, (0, 0)),
         (resource.RLIMIT_CORE, (0, 0)),
-        (resource.RLIMIT_AS, (limits.memory_mb * 2**20,) * 2),
     ):
         try:
             resource.setrlimit(res, val)
         except (ValueError, OSError):
-            pass  # RLIMIT_AS is rejected/ignored on macOS; the parent RSS watchdog covers it
+            pass
     os.chdir(workdir)
     sys.stdout = sys.stderr = io.StringIO()
 
