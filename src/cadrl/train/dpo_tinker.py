@@ -74,7 +74,7 @@ def _training_client(init: str | None):
     if not init:
         raise SystemExit(f"no starting weights: pass --init or set ${IMPORTED_SFT_ENV}")
     sc = tinker.ServiceClient()
-    return sc, sc.create_training_client_from_state(init)
+    return sc, sc.create_training_client_from_state(init).result()
 
 
 def _datum(prompt_ids: list[int], completion_ids: list[int]):
@@ -112,7 +112,7 @@ def sample(args: argparse.Namespace) -> None:
     _, tc = _training_client(args.init)
     tok = tc.get_tokenizer()
     renderer = renderers.get_renderer(RENDERER, tok)
-    sampler = tc.save_weights_and_get_sampling_client(name="dpo-sft-init")
+    sampler = tc.save_weights_and_get_sampling_client(name="dpo-sft-init").result()
     sp = types.SamplingParams(max_tokens=args.max_tokens, temperature=args.temperature, top_p=1.0, top_k=-1, stop=renderer.get_stop_sequences())
     verifier = Verifier(args.refs)
     pool = ThreadPoolExecutor(args.workers)
@@ -242,7 +242,7 @@ def train(args: argparse.Namespace) -> None:
     ckpts = _jsonl(out / "checkpoints.jsonl")
     sc = tinker.ServiceClient()
     if ckpts:
-        tc = sc.create_training_client_from_state_with_optimizer(ckpts[-1]["state_path"])
+        tc = sc.create_training_client_from_state_with_optimizer(ckpts[-1]["state_path"]).result()
         start, train_tokens = ckpts[-1]["step"], ckpts[-1]["train_tokens"]
         print(f"resuming at step {start}", flush=True)
     else:
@@ -277,7 +277,7 @@ def train(args: argparse.Namespace) -> None:
         train_tokens += sum(p.n_tokens for p in batch)
         metrics = {"step": step, "epoch": epoch, "lr": lr, **fb_res.metrics, "train_tokens": train_tokens, "time/step_s": time.time() - t0}
         _append(out / "metrics.jsonl", metrics)
-        print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in metrics.items()}), flush=True)
+        print(json.dumps({k: float(f"{v:.4g}") if isinstance(v, float) else v for k, v in metrics.items()}), flush=True)
         if args.save_every and (step + 1) % args.save_every == 0 and step + 1 < total:
             save(step + 1)
     save(total, final=total == full_total)
