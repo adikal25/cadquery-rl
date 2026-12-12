@@ -1,0 +1,9 @@
+{
+ "n_prompts": 640,
+ "verifier_calls": 5120,
+ "rollout_pass_rate": 0.832421875,
+ "rollout_valid_rate": 0.9150390625,
+ "zero_variance_group_frac": 0.2171875,
+ "all_invalid_group_frac": 0.0015625,
+ "truncated_frac": 0.001171875
+}

@@ -1,0 +1,15 @@
+{
+  "stage": "train",
+  "out": "runs/dpo_tinker/run1b",
+  "seed": 0,
+  "beta": 0.1,
+  "lr": 5e-06,
+  "pairs_per_step": 16,
+  "epochs": 2.0,
+  "warmup_frac": 0.1,
+  "max_steps": null,
+  "save_every": 10,
+  "ttl_days": 30.0,
+  "base_model": "Qwen/Qwen3.5-4B",
+  "renderer": "qwen3_5_disable_thinking"
+}

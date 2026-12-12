@@ -1,0 +1,15 @@
+{
+  "stage": "sample",
+  "out": "runs/dpo_tinker/run1",
+  "seed": 0,
+  "train_split": "data/splits/post.jsonl",
+  "refs": "data/refs",
+  "n_prompts": 640,
+  "group_size": 8,
+  "temperature": 1.0,
+  "max_tokens": 1536,
+  "chunk": 32,
+  "workers": 10,
+  "base_model": "Qwen/Qwen3.5-4B",
+  "renderer": "qwen3_5_disable_thinking"
+}

@@ -1,0 +1,14 @@
+{
+ "source": "runs/dpo_tinker/run1",
+ "rescore_verifier_calls": 5120,
+ "new_rollout_calls": 0,
+ "status_changes": {
+  "verifier_error->ok": 57,
+  "crashed->ok": 33,
+  "crashed->invalid_solid": 4,
+  "crashed->runtime_error": 2,
+  "crashed->verifier_error": 1,
+  "runtime_error->ok": 1,
+  "verifier_error->mesh_error": 1
+ }
+}
