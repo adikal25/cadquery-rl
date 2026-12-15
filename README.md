@@ -6,7 +6,7 @@ This study tests how much DPO and GRPO improve text-to-CadQuery generation on a 
 
 ## Reproduce the results
 
-From the repository root, run this command with [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
+Download and extract the [GitHub source ZIP](https://github.com/adikal25/cadquery-rl/archive/ca79fa8346b934a281cb8ef7052b61b87ea3cd84.zip) or clone this branch. From the extracted repository root, run this command with [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
 
 ```sh
 uv run --locked reproduce.py
@@ -40,7 +40,7 @@ Paired prompt-level differences, with 10,000-resample bootstrap 95% confidence i
 
 ## Training and evaluation resources
 
-The submission ZIP includes the SFT, post-training and dev JSONL files in `data/splits/`. The [pinned public dataset](https://huggingface.co/datasets/adikal-25/cadquery-rl-data/tree/2c6702d836757f26d3455a1002070291f2f485be) also contains reference solids. The locked test split was never used.
+GitHub’s source ZIP includes the scored predictions needed to reproduce the results. The separate course submission ZIP also includes the SFT, post-training and dev JSONL files in `data/splits/`. Download those splits and reference solids from the [pinned public dataset](https://huggingface.co/datasets/adikal-25/cadquery-rl-data/tree/2c6702d836757f26d3455a1002070291f2f485be). The locked test split was never used.
 
 The reproduction command recomputes statistics from saved scores. Fresh model generation and geometric verification are separate experiments. The original SFT run used Apple Silicon and MLX. DPO and GRPO used Tinker and require funded access for retraining. Private Tinker checkpoints are excluded from this repository.
 

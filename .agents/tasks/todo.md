@@ -104,3 +104,8 @@ Historical plan. See [final results](../../reports/results.md) for the completed
 - [x] Add a single command to reproduce and verify dev results
 - [x] Finish report and reconcile documentation with completed work
 - [x] Verify from a clean checkout and extracted ZIP, run tests and prepare PR branch update
+
+## GitHub verification
+- [x] Check remote branches, PR access and repository status
+- [x] Verify public files and reproduce from GitHub's archive
+- [x] Fix repository discrepancies and confirm published changes
