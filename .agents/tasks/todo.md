@@ -1,6 +1,6 @@
 # Project plan — RL for small-model CadQuery generation
 
-Source of truth for scope and progress. Background research: `reports/RL for small CAD code models.md`.
+Historical plan. See [final results](../../reports/results.md) for the completed study. Background research: `reports/RL for small CAD code models.md`.
 
 ## Experiment design
 
@@ -98,3 +98,14 @@ Source of truth for scope and progress. Background research: `reports/RL for sma
 - Verifier false positives (the model learns to game the reward) → strict validity checks + adversarial tests first
 - All-zero-reward groups (no learning signal) → calibration probe + CD term in the reward
 - Training budget overrun → keep dev sweeps short, meter verifier calls and compute, and evaluate the locked test set after freezing the protocol
+
+## Final submission (excluding video)
+- [x] Audit available artifacts and submission requirements
+- [x] Add a single command to reproduce and verify dev results
+- [x] Finish report and reconcile documentation with completed work
+- [x] Verify from a clean checkout and extracted ZIP, run tests and prepare PR branch update
+
+## GitHub verification
+- [x] Check remote branches, PR access and repository status
+- [x] Verify public files and reproduce from GitHub's archive
+- [x] Fix repository discrepancies and confirm published changes

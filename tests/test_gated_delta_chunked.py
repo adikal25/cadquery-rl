@@ -1,6 +1,7 @@
-import mlx.core as mx
 import numpy as np
 import pytest
+
+mx = pytest.importorskip("mlx.core", reason="mlx is installed only on Apple Silicon")
 from mlx_lm.models.gated_delta import compute_g, gated_delta_ops, normalize_qk
 
 from cadrl.gated_delta_chunked import _log_g, gated_delta_chunked

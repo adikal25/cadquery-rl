@@ -1,0 +1,13 @@
+{
+ "min_margin": 0.05,
+ "n_prompts_sampled": 640,
+ "verifier_calls": 5120,
+ "n_pairs_total": 309,
+ "n_dropped_too_long": 10,
+ "n_valid_vs_valid": 97,
+ "n_valid_vs_invalid": 212,
+ "no_pair_prompt_frac": 0.5015625,
+ "margin_mean": 0.8418028973429055,
+ "margin_median": 0.9983405099940562,
+ "train_tokens_per_epoch": 535522
+}

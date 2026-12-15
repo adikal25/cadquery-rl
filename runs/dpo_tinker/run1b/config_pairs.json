@@ -1,0 +1,10 @@
+{
+  "stage": "pairs",
+  "out": "runs/dpo_tinker/run1b",
+  "seed": 0,
+  "min_margin": 0.05,
+  "max_length": 2048,
+  "batch": 16,
+  "base_model": "Qwen/Qwen3.5-4B",
+  "renderer": "qwen3_5_disable_thinking"
+}

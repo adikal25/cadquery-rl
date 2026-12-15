@@ -1,6 +1,8 @@
 # Text-to-CadQuery post-training study
 
-## Current experiment
+**Original proposal.** See the [final report](results.md) for the completed experiments and results.
+
+## Proposed experiment
 
 Use one **~4B base model** for text-to-CadQuery. Train a shared SFT checkpoint with completion-token cross-entropy, then compare two branches initialized from it. **DPO** trains on verifier-ranked pairs from fixed SFT samples using the frozen SFT reference. **GRPO** refreshes samples from the current policy and uses a clipped policy loss with mean-centered group rewards. Both branches start with eight samples per prompt and use the same verifier and reward. Match the verifier-call budget and record training tokens and compute separately.
 
