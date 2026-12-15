@@ -1,16 +1,30 @@
 # CadQuery post-training study
 
-This study tests how much DPO and GRPO improve text-to-CadQuery generation on a ~4B model. Both branches start from the same supervised fine-tuning (SFT) checkpoint and use the same geometry verifier and verifier-call budget.
+This study tests how much DPO and GRPO improve text-to-CadQuery generation on a ~4B model. Both branches start from the same supervised fine-tuning (SFT) checkpoint and use the same geometry verifier and generate 5,120 training candidates each.
+
+**[Final report (PDF)](output/pdf/CadQuery-RL.pdf)** · [Markdown](reports/results.md) · [View the executed notebook and plots](notebooks/experiments.ipynb)
+
+## Reproduce the results
+
+From the repository root, run this command with [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
+
+```sh
+uv run --locked reproduce.py
+```
+
+The first run downloads Python if needed and installs the locked analysis dependencies in an isolated environment. No API keys, GPU, CAD installation or separate dataset download are needed. Open **`results.html`** in your browser for the tables, training curves and failure analysis. The command also prints the numbers in the terminal.
+
+The notebook reads the committed predictions and verifier scores, checks that all seven evaluations cover the same 439 distinct prompts, and compares metrics and paired intervals with [the saved comparison](runs/eval/dpo_run1b_dev_full/comparison.json). A mismatch stops the run. For a quick check, SFT, DPO and GRPO should solve **406, 407 and 417** prompts respectively.
 
 ## Results (dev split)
 
-`Qwen/Qwen3.5-4B` with LoRA, 439 dev prompts, greedy decoding, one attempt per prompt with no retries or verifier feedback. Both RL branches start from the same SFT checkpoint and use the same 5,120-call verifier budget.
+`Qwen/Qwen3.5-4B` with LoRA, 439 dev prompts, greedy decoding, one attempt per prompt with no retries or verifier feedback. Both RL branches start from the same SFT checkpoint and generate 5,120 candidates each. DPO rescored those candidates after a sandbox fix, adding 5,120 verifier executions.
 
 | Model | Pass@1 (IoU ≥ 0.70) | Strict pass@1 (IoU ≥ 0.90) | Valid-solid rate | Mean IoU |
 | --- | ---: | ---: | ---: | ---: |
-| ~4B + SFT | 92.5% | 90.4% | 97.9% | 0.932 |
-| ~4B + SFT + DPO (step 20, best) | 92.7% | 90.7% | 97.9% | 0.935 |
-| ~4B + SFT + GRPO (step 20) | **95.0%** | **93.4%** | **98.9%** | **0.957** |
+| ~4B + SFT | 92.5% | 90.4% | 97.9% | 0.9324 |
+| ~4B + SFT + DPO (step 20, best) | 92.7% | 90.7% | 97.9% | 0.9345 |
+| ~4B + SFT + GRPO (step 20) | **95.0%** | **93.4%** | **98.9%** | **0.9570** |
 
 A pass requires a valid solid with volumetric intersection over union (IoU) at or above the threshold in the specified coordinates. Mean IoU counts invalid outputs as zero.
 
@@ -22,10 +36,16 @@ Paired prompt-level differences, with 10,000-resample bootstrap 95% confidence i
 
 [`notebooks/experiments.ipynb`](notebooks/experiments.ipynb) reproduces these numbers, the training curves and the failure breakdown from the files in `runs/`.
 
-**Not run.** The base-model zero-shot and frontier-model API baselines need Anthropic API credits, which the team is currently short of. The 882-prompt test split stays locked and unevaluated, so every number above is on dev. pass@8 and a second seed are also not run.
+**Scope.** The 882-prompt test split remains locked. We did not evaluate the untuned model, a frontier model, pass@8 or a second seed. Limited Anthropic API credits prevented a Claude comparison.
 
-The published 7B CAD-Coder checkpoint can be added as an external baseline if evaluated on the same prompts and verifier. [Released checkpoint](https://huggingface.co/gudo7208/CAD-Coder)
+## Training and evaluation resources
 
-[Architecture HTML](docs/architecture.html) · [Experiment plan](.agents/tasks/todo.md)
+The submission ZIP includes the SFT, post-training and dev JSONL files in `data/splits/`. The [pinned public dataset](https://huggingface.co/datasets/adikal-25/cadquery-rl-data/tree/2c6702d836757f26d3455a1002070291f2f485be) also contains reference solids. The locked test split was never used.
 
-For the styled architecture diagram, open `docs/architecture.html` in a browser from your local checkout or download the file from GitHub and open it.
+The reproduction command recomputes statistics from saved scores. Fresh model generation and geometric verification are separate experiments. The original SFT run used Apple Silicon and MLX. DPO and GRPO used Tinker and require funded access for retraining. Private Tinker checkpoints are excluded from this repository.
+
+- [Public dataset and reference solids](https://huggingface.co/datasets/adikal-25/cadquery-rl-data) · [SFT adapter](https://huggingface.co/adikal-25/qwen3.5-4b-cadquery-sft-mlx)
+- [DPO run configuration and metrics](runs/dpo_tinker/run1b) · [GRPO training logs](runs/grpo_tinker/run1) · [Dev evaluation script](scripts/eval_tinker_dev.py)
+- [Historical training handoff](DPO_HANDOFF.md) · [Original experiment plan](.agents/tasks/todo.md) · [Architecture diagram](docs/architecture.html)
+
+For the full development environment, use Python 3.11 and run `uv run --locked --no-editable pytest -q`. This installs the CAD and training dependencies separately from the analysis.

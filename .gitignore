@@ -15,3 +15,6 @@ runs/grpo_tinker/*/config.json
 runs/grpo_tinker/*.log
 runs/eval/grpo_dev_full/summary.json
 runs/tinker_import/*/conversion_report.json
+/results.html
+/output/data/
+/output/*.zip

@@ -253,7 +253,9 @@ def run_program(code: str, limits: Limits = Limits()) -> ExecResult:
         ps = psutil.Process(proc.pid)
     except psutil.Error:
         ps = None
-    deadline = t0 + limits.timeout_s
+    # The first start waits for the forkserver to import CadQuery before
+    # the child exists. Charge execution time only once it can run.
+    deadline = time.monotonic() + limits.timeout_s
     while True:
         if recv.poll(0.05):
             try:
