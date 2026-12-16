@@ -1,0 +1,324 @@
+% Build from the repository root:
+%   pdflatex -output-directory=output/pdf reports/latex/CadQuery-RL.tex   (run twice)
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{graphicx,booktabs,tabularx,array}
+\usepackage{setspace,titlesec,enumitem,fancyhdr}
+\usepackage[font={small,stretch=1.05},labelfont=bf,labelsep=period,skip=6pt]{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{xcolor}
+\definecolor{link}{HTML}{1B64BE}
+\definecolor{dpo}{HTML}{EB6834}
+\definecolor{grpo}{HTML}{2A78D6}
+\usepackage[colorlinks,allcolors=link,pdftitle={Does Online Reinforcement Learning Improve Text-to-CadQuery Generation?},pdfauthor={Adithya Kalidindi, Ke Xu}]{hyperref}
+
+\graphicspath{{reports/figures/}{../figures/}}
+\onehalfspacing
+\setlength{\parindent}{1.4em}
+\setlength{\parskip}{0pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.7em}{}
+\titlespacing*{\section}{0pt}{11pt plus 2pt}{4pt}
+\titlespacing*{\subsection}{0pt}{8pt plus 2pt}{2pt}
+\setlist{nosep,leftmargin=1.5em,topsep=3pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+\AtBeginEnvironment{table}{\setstretch{1}\small}
+\AtBeginEnvironment{figure}{\setstretch{1}}
+\widowpenalty=10000 \clubpenalty=10000
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}\fancyfoot[C]{\small\thepage}
+\newcommand{\pass}{\text{pass@1}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+\begin{center}
+  {\Large\bfseries Does Online Reinforcement Learning Improve\\[3pt] Text-to-CadQuery Generation?\par}
+  \vspace{9pt}
+  {\normalsize Adithya Kalidindi \quad and \quad Ke Xu\par}
+  \vspace{2pt}
+  {\small CS 6367 Final Project \quad\textbullet\quad December 2026\par}
+\end{center}
+
+\begin{quote}\setstretch{1}\small
+\textbf{Abstract.} A language model that writes CAD programs can be graded by running its code and measuring the resulting solid. We ask whether that signal improves a 4B-parameter model that supervised fine-tuning (SFT) has already made competent, and whether it matters if the model learns from a fixed set of samples or from fresh ones. Starting from one SFT checkpoint, we train with Direct Preference Optimization (DPO) on fixed samples and with Group Relative Policy Optimization (GRPO) on samples refreshed at every update. Both use the same 640 prompts, 5,120 generated programs and geometric reward. On 439 development prompts, first-attempt pass rates are 92.5\% for SFT, 92.7\% for DPO and 95.0\% for GRPO. The paired gain of GRPO over SFT is 2.5 points (95\% interval 0.7 to 4.6). Most of it comes from parts that need more than one extrusion. DPO is indistinguishable from SFT. These are development-set results from one training run per method; the test set remains unused.
+\end{quote}
+
+\section{Introduction}
+
+Computer-aided design (CAD) programs describe a part as a sequence of sketches and extrusions. Generating them from text would let a designer start from a written specification and still receive editable, parametric source code. We study this task with CadQuery, a Python library for building solid models.
+
+Supervised training is the natural first step, but it optimizes the wrong quantity. Cross-entropy rewards reproducing the tokens of one reference program, although many programs build the same part: a rectangle can be traced edge by edge or placed in a single call. It also treats all tokens alike, although one wrong coordinate can move a feature outside the part while a renamed variable changes nothing. What matters is the solid, and a geometry kernel can measure it.
+
+Reinforcement learning (RL) can optimize that measurement directly. The reward needs no human labels and no learned reward model, it gives credit to any construction that produces the right shape, and it is graded, so a nearly correct part scores higher than a wrong one. The setting is also difficult, for four reasons:
+\begin{itemize}
+  \item \textbf{Delayed, terminal reward.} A program of about 250 tokens receives one score after it runs. An early mistake may surface only in the last operation.
+  \item \textbf{Failure hides geometry.} A program that crashes yields no solid, so the verifier cannot say how close it was.
+  \item \textbf{Vanishing signal.} After SFT most samples are already correct. When every sample for a prompt earns the same reward, there is nothing to learn from.
+  \item \textbf{Exploitable rewards.} Model code is untrusted, and a lenient checker would reward degenerate or malformed solids.
+\end{itemize}
+
+\noindent\textbf{Research question.} Once SFT has taught a small model to write mostly valid CadQuery, does geometric feedback improve its first attempt, and does it matter whether the training samples are fixed or refreshed? We hypothesized that refreshed samples (GRPO) would correct more of the remaining errors than preferences over a fixed set (DPO), because they follow the model as its mistakes change.
+
+We evaluate a single attempt per prompt. Generating several candidates and keeping the best would mix the quality of the model with the quality of the search.
+
+\section{Literature review}
+
+\subsection{Environments and data}
+
+DeepCAD \cite{deepcad} introduced a large corpus of CAD models as sketch-and-extrude sequences, and Text2CAD \cite{text2cad} annotated it with prompts ranging from beginner to expert. Text-to-CadQuery \cite{text2cq} argued for generating CadQuery directly, since it runs in Python and needs no custom decoder. CAD-Coder \cite{cadcoder} is the closest prior work. It trains a 7B model with SFT and then GRPO, using a reward based on Chamfer distance and output format, and reports that GRPO greatly reduces geometric error. We use its public high-quality subset as our data. No standard interactive environment comes with it, so we built one: a sandboxed executor and geometric verifier (Section~\ref{sec:env}).
+
+\subsection{Candidate RL methods}
+
+Table~\ref{tab:methods} summarizes the methods we considered. PPO \cite{ppo} is the standard online policy-gradient method, but its learned critic is a second model to train, and estimating value from a partial program is hard when reward arrives only at the end. GRPO \cite{grpo} removes the critic by comparing several samples for the same prompt. DPO \cite{dpo} avoids online sampling altogether by fitting preferences over stored outputs.
+
+\begin{table}[t]
+\centering
+\caption{RL methods considered. We compare DPO and GRPO.}
+\label{tab:methods}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Method & Learns from & Advantages & Limitations here \\
+\midrule
+PPO & Fresh samples, learned critic & Well studied; per-token advantages & Extra critic model; value is hard to predict before the program runs \\
+\addlinespace[2pt]
+GRPO & Fresh samples, group mean as baseline & No critic; tracks the current policy & Repeated sampling; no signal when a group ties \\
+\addlinespace[2pt]
+DPO & Fixed pairs of outputs & Stable and simple; samples can be reused & Pairs go stale; keeps only the ranking within a pair \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The most relevant evidence comes from cadrille \cite{cadrille}, which reconstructs CAD programs from images and point clouds. There, DPO reduced invalid outputs but left geometric accuracy largely unchanged, while an online method improved both. We test whether the same contrast holds for text prompts and a matched sample budget. Liu et al.\ \cite{drgrpo} show that dividing GRPO advantages by the group's standard deviation biases learning toward prompts whose rewards barely vary. We therefore subtract the mean and do not rescale.
+
+\section{Experimental setup}
+
+\subsection{Task, data and splits}
+
+Each prompt is a detailed construction recipe that gives coordinate frames, sketch coordinates and extrusion depths. The model must return one Python program that assigns the finished solid to \code{result}. The target is the solid built by the reference program.
+
+The source subset has 8,177 prompt--program pairs. We executed every reference and kept 7,983, dropping those that failed to run, produced invalid solids or contradicted the dimensions stated in their own prompt. Near-duplicates are common in this corpus, so we grouped programs with identical normalized code or nearly identical geometry and assigned whole groups to a single split (Table~\ref{tab:splits}). No shape cluster therefore appears in both training and evaluation data.
+
+\begin{table}[b]
+\centering
+\caption{Data splits. Clusters of near-identical parts never cross splits.}
+\label{tab:splits}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Split & Examples & Use \\
+\midrule
+SFT & 4,703 & Supervised training \\
+Post-training & 1,959 & DPO and GRPO sampling (640 prompts used by both at the matched budget) \\
+Development & 439 & Checkpoint selection and all results in this report \\
+Test & 882 & Locked; not evaluated \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Environment and reward}
+\label{sec:env}
+
+The task is a one-step decision problem. The state is the prompt, the action is a complete program, and the episode ends when the verifier returns a reward. Figure~\ref{fig:pipeline} shows the loop. Each program runs in its own process with an import allowlist, no file access, a 30-second limit and a 2\,GB memory ceiling. The result must be a closed solid with valid boundary geometry and positive volume. Anything else counts as invalid.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small, node distance=5.5mm,
+  box/.style={draw=black!55, rounded corners=2pt, align=center, minimum height=10.5mm, inner xsep=5pt, fill=black!3},
+  arr/.style={-{Stealth[length=2mm]}, black!65, semithick}]
+  \node[box] (p) {Prompt $x$};
+  \node[box, right=of p] (m) {Policy $\pi_\theta$\\[-1pt]{\footnotesize Qwen3.5-4B + LoRA}};
+  \node[box, right=of m] (s) {Sandbox\\[-1pt]{\footnotesize run CadQuery}};
+  \node[box, right=of s] (v) {Verifier\\[-1pt]{\footnotesize validity, IoU, distance}};
+  \node[box, right=of v] (r) {Reward\\[-1pt]{\footnotesize $R\in[0,1]$}};
+  \draw[arr] (p)--(m); \draw[arr] (m)--(s); \draw[arr] (s)--(v); \draw[arr] (v)--(r);
+  \draw[arr, grpo] (r.south) -- ++(0,-6mm) -| node[pos=0.25, below, text=black]{\textbf{GRPO:} update, then draw new samples from the updated policy (20 rounds)} (m.south);
+  \draw[arr, dpo] (r.north) -- ++(0,6mm) -| node[pos=0.25, above, text=black]{\textbf{DPO:} rank samples drawn once from the SFT model, then train on fixed pairs} (m.north);
+\end{tikzpicture}
+\caption{The training loop. Both branches share the starting policy, prompts, sandbox and reward. They differ in how samples are used.}
+\label{fig:pipeline}
+\end{figure}
+
+For a valid solid $A$ and reference $B$ we compute the volumetric intersection over union, $\mathrm{IoU}=|A\cap B|/|A\cup B|$, and the mean nearest-neighbor distance $d$ between their surfaces, averaged over both directions and divided by the diagonal of the reference bounding box. The reward is
+\begin{equation}
+R =
+\begin{cases}
+0, & \text{invalid output},\\
+0.10 + 0.70\,\mathrm{IoU} + 0.20\,e^{-7d}, & \text{valid solid}.
+\end{cases}
+\label{eq:reward}
+\end{equation}
+Overlap dominates because it is closest to the evaluation metric. The distance term still separates candidates when none of them overlaps the target. Parts are never shifted or rescaled before scoring, so a correct shape in the wrong place can score close to zero on IoU.
+
+\subsection{Agent design}
+
+The policy is Qwen3.5-4B with rank-32 LoRA adapters \cite{lora}. We ran SFT for 1.5 epochs on the reference programs, and both branches start from this checkpoint. Importing it into the post-training service dropped the adapter weights of two unsupported projection modules, so the SFT baseline we report is the imported version.
+
+\textbf{DPO.} We sampled $k=8$ programs per prompt from the frozen SFT model. If the best was valid and beat the worst by at least 0.05 in reward, they became a pair $(y_w,y_l)$. With $\Delta(y)=\log\pi_\theta(y|x)-\log\pi_{\mathrm{SFT}}(y|x)$, the loss is
+\begin{equation}
+\mathcal{L}_{\mathrm{DPO}} = -\log\sigma\bigl(\beta\,[\Delta(y_w)-\Delta(y_l)]\bigr),\qquad \beta=0.1 .
+\end{equation}
+
+\textbf{GRPO.} At each update we sampled $k=8$ programs for each of 32 prompts from the current policy and computed advantages relative to the group mean:
+\begin{equation}
+A_i = R_i - \tfrac{1}{k}\textstyle\sum_{j=1}^{k}R_j,\qquad
+\mathcal{L}_{\mathrm{GRPO}} = -\textstyle\sum_{i}\sum_{t}\min\bigl(\rho_{it}A_i,\ \mathrm{clip}(\rho_{it},0.8,1.2)\,A_i\bigr),
+\end{equation}
+where $\rho_{it}$ is the probability ratio between the current and sampling policies for token $t$. We took one gradient step per batch, so $\rho_{it}=1$ whenever the gradient was computed and the clip never activated. In practice the update was a policy gradient with a group-mean baseline.
+
+\subsection{Design of the comparison and hyperparameters}
+
+We match the number of generated programs: $640\times 8=5{,}120$ per branch. The logs confirm that the two branches used the same 640 prompts, so prompt selection cannot explain a difference. Other quantities are not matched (Table~\ref{tab:hparams}). GRPO used a learning rate four times larger and had processed about five times as many training tokens by the compared checkpoint. We ran one configuration per method and did not conduct a systematic search, which would have required many more sampling runs. The comparison is therefore between two reasonable configurations, not between the best possible version of each method.
+
+\begin{table}[t]
+\centering
+\caption{Post-training configuration at the compared checkpoints (update 20 for each).}
+\label{tab:hparams}
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & DPO & GRPO \\
+\midrule
+Programs generated & 5,120, once, from SFT & 5,120, over 20 updates \\
+Prompts $\times$ samples & $640\times 8$ & $640\times 8$ (same prompts) \\
+Batch per update & 16 pairs & 32 prompts $\times$ 8 samples \\
+Peak learning rate & $5\times10^{-6}$, warmup and cosine decay & $2\times10^{-5}$, constant \\
+Training tokens & 0.56M (1.06M after all 38 updates) & 2.75M \\
+Sampling & Temperature 1.0, up to 1,536 tokens & Temperature 1.0, up to 1,536 tokens \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Our primary metric is \pass{}: the share of prompts for which one greedy output is a valid solid with $\mathrm{IoU}\ge0.70$. We also report a strict version ($\mathrm{IoU}\ge0.90$), the valid-solid rate and mean IoU with invalid outputs counted as zero. Differences between models are computed prompt by prompt, with 95\% intervals from 10,000 bootstrap resamples of the prompts.
+
+\section{Results and discussion}
+
+\subsection{Is the problem learnable?}
+
+It is. SFT alone passes 92.5\% of development prompts, so the task is well within reach of a 4B model. It also leaves little room for RL to show an effect: only 33 of 439 prompts remain unsolved. Both RL objectives were optimized during training (Figure~\ref{fig:training}). DPO went from chance to ranking nearly all pairs in a batch correctly. For GRPO, the pass rate of sampled programs rose from about 85\% over the first five updates to 89\% over updates 16--20. Over the same period, the share of groups in which all eight samples tied rose from 22\% to 41\%. GRPO was running out of signal as it improved, and we stopped the run after 35 updates when progress flattened.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{training.pdf}
+\caption{Training dynamics. Top: DPO on fixed pairs; the dashed line is the loss at chance. Bottom: GRPO on fresh samples; light lines are individual updates, dark lines are five-update moving averages, and the dashed line marks the compared checkpoint.}
+\label{fig:training}
+\end{figure}
+
+\subsection{First-attempt performance}
+
+\begin{table}[t]
+\centering
+\caption{Results on 439 development prompts with one greedy attempt each. DPO is its best of four checkpoints.}
+\label{tab:main}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & Pass (IoU $\ge$ 0.70) & Strict (IoU $\ge$ 0.90) & Valid solid & Mean IoU \\
+\midrule
+SFT & 406 (92.5\%) & 397 (90.4\%) & 430 (97.9\%) & 0.932 \\
+SFT + DPO (update 20) & 407 (92.7\%) & 398 (90.7\%) & 430 (97.9\%) & 0.934 \\
+SFT + GRPO (update 20) & \textbf{417 (95.0\%)} & \textbf{410 (93.4\%)} & \textbf{434 (98.9\%)} & \textbf{0.957} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+GRPO solves 11 more prompts than SFT and 10 more than DPO (Table~\ref{tab:main}). Its gain over SFT is 2.5 points with an interval of 0.7 to 4.6, and its gain over DPO is 2.3 points with an interval of 0.5 to 4.3. In relative terms, GRPO removes a third of SFT's failures, from 33 to 22. The gain is slightly larger under the strict threshold, so it does not come from pushing borderline parts just over 0.70.
+
+Figure~\ref{fig:effects} shows every checkpoint we evaluated. All four DPO checkpoints lie within 0.3 points of SFT. Continuing GRPO to update 30, with 50\% more samples, leaves the pass count at 417. The conclusion therefore does not depend on which checkpoint is compared.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{effects.pdf}
+\caption{Gain over SFT for every evaluated checkpoint, with paired 95\% bootstrap intervals. GRPO step 30 used 7,680 generated programs and exceeds the matched budget.}
+\label{fig:effects}
+\end{figure}
+
+\subsection{Where does the improvement come from?}
+
+\textbf{Multi-step parts.} Grouping prompts by the number of extrusions in the reference program shows that the gain is concentrated in the harder parts (Table~\ref{tab:ext}). Prompts with two or more extrusions make up 12\% of the development set but account for 7 of the 11 net gains. The subgroup is small and we examined it after seeing the results, so we treat this as a pattern to test.
+
+\begin{table}[b]
+\centering
+\caption{Prompts passed, by number of extrusions in the reference program.}
+\label{tab:ext}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Extrusions & Prompts & SFT & DPO & GRPO \\
+\midrule
+None or one & 385 & 366 (95.1\%) & 367 (95.3\%) & 370 (96.1\%) \\
+Two or more & 54 & 40 (74.1\%) & 40 (74.1\%) & 47 (87.0\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{What GRPO fixed.} GRPO solved 15 prompts that SFT failed and lost 4 that SFT passed. We re-executed all 19 cases, reproduced the saved outcomes and read the programs. The 15 fixes fall into three groups:
+\begin{itemize}
+  \item \textbf{Placement (6).} An offset, direction or coordinate frame was wrong. In Figure~\ref{fig:gallery}(c), SFT builds all four parts and leaves them stacked at the origin.
+  \item \textbf{Missing or wrong profiles (5).} In three cases SFT drew separate sketches and joined them with \code{.add()}, which does not pass their outlines to the extrusion. The program runs, but the holes or extra profiles silently disappear, as in Figure~\ref{fig:gallery}(a) and (b).
+  \item \textbf{Invalid output (4).} These were an unclosed profile, a missing extrusion, a self-overlapping sketch and an answer that degenerated into repetition.
+\end{itemize}
+Eleven of the fifteen were programs that ran without error and built the wrong solid. A syntax or execution check would have passed them, which is the practical argument for rewarding geometry.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{gallery.pdf}
+\caption{Solids rebuilt from the saved programs. SFT (a) loses the inner loop, (b) extrudes only the first of five profiles and (c) omits the part offsets; GRPO corrects all three. In (d) GRPO drops a profile that SFT had included. DPO matches SFT's outcome in all four cases.}
+\label{fig:gallery}
+\end{figure}
+
+\textbf{What GRPO broke.} The four regressions are of the same kinds: a dropped profile (Figure~\ref{fig:gallery}(d)), a missed arc endpoint, a lost inner loop and one prompt whose description of the outline is ambiguous. GRPO made these errors less common but did not eliminate them.
+
+\subsection{Why did DPO change so little?}
+
+DPO learned its training objective, yet 370 of its 439 greedy outputs are character-for-character identical to SFT's, compared with 236 for GRPO. The preference data suggest why. Half of the 640 prompts gave no usable pair, because the eight samples were too similar in reward. After a length filter, 309 pairs remained, and 212 of them (69\%) contrasted a valid program with an invalid one. SFT already produces valid solids for 97.9\% of development prompts, so most of the training signal addressed a problem the model had nearly solved. Only 97 pairs compared two valid shapes, which is where the remaining errors are. DPO also discards the six middle samples in each group, while GRPO uses all eight.
+
+A smaller learning rate and fewer training tokens may also have contributed, and our design cannot separate these explanations. The log-probability plot in Figure~\ref{fig:training} shows that DPO mostly pushed rejected programs down and raised the chosen ones only slightly. That is consistent with greedy outputs that barely move.
+
+\subsection{Does the evidence support the hypothesis?}
+
+It does for these checkpoints: refreshed samples improved first-attempt accuracy and fixed preferences did not. This agrees with the pattern reported by cadrille \cite{cadrille} for image and point-cloud inputs. Several limits apply.
+\begin{itemize}
+  \item \textbf{One seed per method.} The intervals cover variation across prompts, not across training runs.
+  \item \textbf{Development data only.} We used this split to select the DPO checkpoint and to monitor GRPO, so the absolute scores may be optimistic. Choosing the best of four DPO checkpoints favors DPO, which makes the observed gap conservative in that respect.
+  \item \textbf{Several differences at once.} The methods differ in objective, sample freshness, learning rate and training tokens. We cannot attribute the gap to freshness alone.
+  \item \textbf{Verifier revision.} We fixed a sandbox memory limit after the GRPO run and rescored the DPO samples, which changed the status of 99 of 5,120. This added verifier executions for DPO but no new programs.
+  \item \textbf{Narrow prompts.} The prompts are precise recipes dominated by simple extrusions. The results say little about vague requests, fillets or assemblies.
+\end{itemize}
+
+\textbf{With more time,} we would repeat both methods with several seeds and matched learning rates, and then evaluate once on the locked test set. We would also measure the untuned model and a frontier model, which we could not do within our compute and API budget.
+
+\section{Conclusions}
+
+\textbf{What worked.} A geometric verifier was enough to improve a model that already solved more than nine in ten prompts. With 5,120 generated programs and 20 updates, GRPO removed a third of the remaining failures. Most of its fixes were programs that had run without error and built the wrong part. Building the verifier first, with strict validity checks and adversarial tests, made those rewards trustworthy.
+
+\textbf{What did not.} DPO with best-versus-worst pairs barely changed the model. Its pairs mostly taught validity, which SFT had already learned. GRPO also has a visible ceiling: ties consumed over 40\% of its groups by update 20, and ten further updates solved no additional prompts on net.
+
+\textbf{Future steps.} The most informative next experiment is DPO with pairs regenerated from the current policy under the same sample budget. If it closes the gap, freshness is the cause; if not, the objective or the choice of pairs is. Restricting pairs to two valid but different shapes would test our explanation for DPO's weakness. For GRPO, sampling more often from prompts whose groups still disagree, especially multi-extrusion parts, should delay the loss of signal. Finally, prompts closer to how designers write would show whether these gains extend beyond step-by-step recipes.
+
+\section*{Code and data}
+\begingroup\setstretch{1}\small\noindent
+Code, saved predictions and training logs are at \href{https://github.com/adikal25/cadquery-rl}{github.com/adikal25/cadquery-rl}. Running \code{uv run -{}-locked reproduce.py} recomputes the main metrics and paired intervals from the saved predictions, without a GPU or API key. Running \code{uv run -{}-locked -{}-no-editable python rescore.py} executes the saved programs again and checks their scores; it reproduced every saved validity and IoU value for all seven evaluated checkpoints. The training and development splits and reference solids are at \href{https://huggingface.co/datasets/adikal-25/cadquery-rl-data}{huggingface.co/datasets/adikal-25/cadquery-rl-data}.\par\endgroup
+
+\begingroup
+\setstretch{1}\small
+\begin{thebibliography}{10}
+\setlength{\itemsep}{0pt}\setlength{\parsep}{1.5pt}
+\bibitem{deepcad} R.~Wu, C.~Xiao and C.~Zheng. DeepCAD: A deep generative network for computer-aided design models. \href{https://arxiv.org/abs/2105.09492}{arXiv:2105.09492}, 2021.
+\bibitem{text2cad} M.~S.~Khan, S.~Sinha, T.~U.~Sheikh, D.~Stricker, S.~A.~Ali and M.~Z.~Afzal. Text2CAD: Generating sequential CAD models from beginner-to-expert level text prompts. \href{https://arxiv.org/abs/2409.17106}{arXiv:2409.17106}, 2024.
+\bibitem{text2cq} H.~Xie and F.~Ju. Text-to-CadQuery: Automating CAD model generation from text with scalable large language models. \href{https://arxiv.org/abs/2505.06507}{arXiv:2505.06507}, 2025.
+\bibitem{cadcoder} Y.~Guan, X.~Wang, X.~Xing, J.~Zhang, D.~Xu and Q.~Yu. CAD-Coder: Text-to-CAD generation with chain-of-thought and geometric reward. \href{https://arxiv.org/abs/2505.19713}{arXiv:2505.19713}, 2025.
+\bibitem{ppo} J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford and O.~Klimov. Proximal policy optimization algorithms. \href{https://arxiv.org/abs/1707.06347}{arXiv:1707.06347}, 2017.
+\bibitem{grpo} Z.~Shao et al. DeepSeekMath: Pushing the limits of mathematical reasoning in open language models. \href{https://arxiv.org/abs/2402.03300}{arXiv:2402.03300}, 2024.
+\bibitem{dpo} R.~Rafailov, A.~Sharma, E.~Mitchell, S.~Ermon, C.~D.~Manning and C.~Finn. Direct preference optimization: Your language model is secretly a reward model. \href{https://arxiv.org/abs/2305.18290}{arXiv:2305.18290}, 2023.
+\bibitem{cadrille} M.~Kolodiazhnyi et al. cadrille: Multi-modal CAD reconstruction with reinforcement learning. \href{https://arxiv.org/abs/2505.22914}{arXiv:2505.22914}, 2025.
+\bibitem{drgrpo} Z.~Liu et al. Understanding R1-Zero-like training: A critical perspective. \href{https://arxiv.org/abs/2503.20783}{arXiv:2503.20783}, 2025.
+\bibitem{lora} E.~J.~Hu et al. LoRA: Low-rank adaptation of large language models. \href{https://arxiv.org/abs/2106.09685}{arXiv:2106.09685}, 2021.
+\end{thebibliography}
+\endgroup
+\end{document}

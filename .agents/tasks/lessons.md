@@ -1,3 +1,5 @@
 - Round directly from per-prompt metrics and distinguish candidate generation from verifier rescoring when reporting budgets.
 - Run notebook checks with the locked environment's kernel. User kernels can point to unrelated or deleted environments.
 - Account for cold forkserver startup separately from program execution. Verify fresh installs with non-editable builds when macOS hides editable package paths.
+- Build the report PDF from `reports/latex/`, not a pandoc export of the Markdown. Render every page and look at it before calling it finished.
+- Read the full prompt and both programs before explaining why a model passed or failed a case.

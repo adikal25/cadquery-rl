@@ -94,7 +94,7 @@ GRPO reduced valid but geometrically incorrect outputs from 24 to 17 and invalid
 | Row ID | Observed difference | IoU, SFT → DPO → GRPO |
 | --- | --- | --- |
 | `00005193` | SFT chained relative circle centers. DPO placed each circle from a common workplane. | 0.167 → 1.000 → 0.167 |
-| `00868989` | SFT extruded separate sketches. GRPO collected the profiles on one workplane before extrusion. | 0.000 → 0.000 → 1.000 |
+| `00868989` | The prompt asks for an offset of 0.0405 and an extrusion in the opposite direction. SFT applied the offset but extruded the wrong way, so its solid sits directly above the target. GRPO omitted both steps, which cancel out. | 0.000 → 0.000 → 1.000 |
 | `00183762` | GRPO changed several profile vertices, including a height of 0.025 to 0.225. The resulting solid was valid but fell below the pass threshold. | 0.714 → 0.714 → 0.500 |
 
 DPO corrected two SFT failures and introduced one. Its step-20 output text was identical to SFT on 370 prompts. The [pair statistics](../runs/dpo_tinker/run1b/pair_stats.json) suggest one possible explanation. Of 640 groups, 321 yielded no pair before length filtering. Ten more pairs exceeded the length limit. Only 97 of the remaining 309 pairs compared two valid shapes. The rest favored a valid output over an invalid one, a distinction SFT already handled well on dev. An experiment varying pair selection could test this explanation.
@@ -115,7 +115,7 @@ The experiment changes the sampling strategy and objective together. It cannot i
 
 Follow the [README](../README.md) to recompute the results from saved predictions and verifier scores. The [analysis notebook](../notebooks/experiments.ipynb) includes the training curves. For the SFT baseline use the evaluation saved alongside DPO, since the earlier GRPO directory contains a different SFT evaluation. The [comparison file](../runs/eval/dpo_run1b_dev_full/comparison.json) records the checkpoint sweep.
 
-This analysis does not retrain the models or rerun the geometry kernel. We did not evaluate the untuned model, an external API baseline, pass@8 or another training seed. Limited Anthropic API credits constrained external evaluation. To assess generalization, we would freeze checkpoint selection, repeat training with independent seeds and evaluate on the locked test split. A separate evaluation on less prescriptive design requests would test whether the gains extend beyond procedural instructions.
+This analysis does not retrain the models. Running `uv run --locked --no-editable python rescore.py` executes the saved programs again and checks every saved validity and IoU value. We did not evaluate the untuned model, an external API baseline, pass@8 or another training seed. Limited Anthropic API credits constrained external evaluation. To assess generalization, we would freeze checkpoint selection, repeat training with independent seeds and evaluate on the locked test split. A separate evaluation on less prescriptive design requests would test whether the gains extend beyond procedural instructions.
 
 
 **Reproduction command** — From the [project repository](https://github.com/adikal25/cadquery-rl), run `uv run --locked reproduce.py`. The generated HTML includes the checkpoint sweep, paired intervals, training plots and failure counts. The [public data](https://huggingface.co/datasets/adikal-25/cadquery-rl-data) include the training and development splits.
